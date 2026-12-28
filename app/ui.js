@@ -72,6 +72,9 @@ function choose(changeContext=false){
   }
   el('menuScope').hidden=!shop.scopeLabel;
   el('menuScope').textContent=shop.scopeLabel||'';
+  if(shop.id==='bonchon'&&shop.scopeLabel){
+    el('menuScope').innerHTML='Giá tham khảo · '+safe(shop.scopeLabel)+' · '+link('https://bonchon.com.vn/tin-tuc/danh-sach-nha-hang-bonchon-vietnam','Các chi nhánh Bonchon');
+  }
   if(!saved.has(shop.id)){
     saved.set(shop.id,{cart:{},sample:false,promo:false,choice:null,ranges:null,allowOther:true,preview:false});
   }
@@ -247,7 +250,8 @@ function resetCart(){
     delete state.undo;
   }else if(count()){
     const {cart,sample,choice,ranges,promo,allowOther}=state;
-    state.undo={cart,sample,choice,ranges,promo,allowOther};
+    state.undo={cart,sample,choice,ranges,promo,allowOther,budget:state.budget};
+    delete state.budget;
     Object.assign(state,{cart:{},sample:false,choice:null,ranges:null,promo:false,allowOther:true});
   }
   refresh();
@@ -437,6 +441,7 @@ function leaveLimits(restoreFocus=true){
 }
 function saveLimits(auto){
   const marked=auto?[]:cartKeys().filter(k=>el('low-'+k).value!=='');
+  delete state.budget;
   state.ranges=marked.length?Object.fromEntries(marked.map(k=>[k,{min:+el('low-'+k).value,max:+el('high-'+k).value}])):null;
   state.allowOther=!state.ranges||el('outside').checked;
   state.choice=null;
@@ -461,6 +466,7 @@ function changeQuantity(k,step,inline){
     return;
   }
   delete state.undo;
+  delete state.budget;
   if(next===0){
     delete state.cart[k];
     if(state.ranges)delete state.ranges[k];
@@ -480,20 +486,21 @@ function changeQuantity(k,step,inline){
     (root.querySelector('[data-edit="'+k+'"][data-step="'+step+'"]:enabled')||first)?.focus({preventScroll:true});
   }
 }
-let budgetAmount='', budgetPercent=0, budgetIdeas=[];
-function setupBudgetFavorites(onChange){
-  const chosen=new Set();
+let budgetIdeas=[], budgetRequest;
+function setupBudgetFavorites(base,onChange){
   const picker=el('budgetFavorites');
   const query=el('favoriteQuery');
   const list=el('favoriteOptions');
   const eligible=new Set(ComboMath.available(shop,dateUsed(),state.promo).flatMap(o=>Object.keys(o.qty)));
-  const choices=items.filter(k=>!state.cart[k]&&eligible.has(k));
-  if(!state.allowOther||!choices.length||count()>=100){
+  const choices=items.filter(k=>!base[k]&&eligible.has(k));
+  const chosen=new Set((state.budget?.favorites||[]).filter(k=>choices.includes(k)));
+  const baseCount=Object.values(base).reduce((sum,n)=>sum+n,0);
+  if(!state.allowOther||!choices.length||baseCount>=100){
     picker.hidden=true;
     return chosen;
   }
   function filterFavorites(){
-    const full=count()+chosen.size>=100;
+    const full=baseCount+chosen.size>=100;
     const term=plain(query.value.trim());
     const found=choices.filter(k=>plain(shop.items[k]).includes(term));
     list.innerHTML=found.map(k=>`<label><input type="checkbox" value="${k}" ${chosen.has(k)?'checked':full?'disabled':''}>
@@ -504,7 +511,7 @@ function setupBudgetFavorites(onChange){
       `<button type="button" data-favorite="${k}" aria-label="Bỏ ${name(k)}">${name(k)} ${icon('close')}</button>`).join('');
     for(const option of list.querySelectorAll('input')){
       option.checked=chosen.has(option.value);
-      option.disabled=!option.checked&&count()+chosen.size>=100;
+      option.disabled=!option.checked&&baseCount+chosen.size>=100;
     }
     onChange();
   }
@@ -526,9 +533,15 @@ function setupBudgetFavorites(onChange){
     picker.querySelector('summary').focus({preventScroll:true});
   };
   filterFavorites();
+  updateFavorites();
   return chosen;
 }
-function budgetView(){
+function budgetView(ignoreCart=false,previous=null){
+  // An accepted idea is the output. Only the original requirements constrain a repeat search.
+  const base=ignoreCart?{}:{...(state.budget?.base??state.cart)};
+  const hasBase=Object.keys(base).length>0;
+  let budgetAmount=previous?.amount??state.budget?.amount?.toLocaleString('vi-VN')??'';
+  let budgetPercent=previous?.percent??state.budget?.percent??0;
   const context=[shop.brand,contextName()].filter(Boolean).map(safe).join(' · ');
   openView('budget','Gợi ý theo ngân sách',`
     <form id="budgetForm">
@@ -542,6 +555,7 @@ function budgetView(){
         ${[0,5,10].map(n=>`<label><input type="radio" name="over" value="${n}" ${budgetPercent===n?'checked':''}>
           <span>${n?'+'+n+'%':'Không'}</span></label>`).join('')}
       </fieldset>
+      ${hasBase&&!state.ranges?'<button type="button" id="freshBudget">Tìm gợi ý mới, bỏ qua món trong giỏ</button>':''}
       <details id="budgetFavorites">
         <summary>Món yêu thích <span>(tùy chọn)</span>${icon('down')}</summary>
         <small>Mỗi gợi ý sẽ có ít nhất một phần của từng món bạn chọn.</small>
@@ -554,7 +568,8 @@ function budgetView(){
     </form>
     <div id="budgetResults" aria-live="polite"></div>`);
   const form=el('budgetForm'), input=el('budgetInput'), output=el('budgetResults');
-  const favorites=setupBudgetFavorites(update);
+  const favorites=setupBudgetFavorites(base,update);
+  if(el('freshBudget'))el('freshBudget').onclick=()=>budgetView(true,{amount:budgetAmount,percent:budgetPercent});
   function update(){
     budgetIdeas=[];
     output.replaceChildren();
@@ -573,16 +588,17 @@ function budgetView(){
       input.setSelectionRange(pos,pos);
     }
     const cap=valid?'Tối đa '+money(Math.floor(Number(digits)*(100+budgetPercent)/100))+'. ':'';
-    el('budgetHint').textContent=cap+(count()?'Giữ đủ các món trong giỏ và giới hạn đã đặt.':'Tìm tối đa 5 cách gọi gần ngân sách.');
+    el('budgetHint').textContent=cap+(hasBase?'Giữ '+Object.entries(base).map(([k,n])=>n+' × '+shop.items[k]).join(', ')+'.':'Tìm tối đa 5 cách gọi gần ngân sách.');
   }
   function search(scroll=true){
     if(!form.reportValidity())return;
     if(scroll)el('budgetFavorites').open=false;
     input.blur();
-    const cart={...state.cart};
+    const cart={...base};
     for(const k of favorites)cart[k]=1;
     const target=Number(budgetAmount.replaceAll('.',''));
     try{
+      budgetRequest={base,favorites:[...favorites],amount:target,percent:budgetPercent};
       const options={...pricing(),cart,category};
       budgetIdeas=BudgetSearch.suggest(shop,dateUsed(),target,budgetPercent,options);
       if(!budgetIdeas.length&&Object.keys(cart).length){
@@ -603,6 +619,7 @@ function budgetView(){
       return;
     }
     output.innerHTML='<h3>'+budgetIdeas.length+' gợi ý cho '+money(target)+'</h3>'+budgetIdeas.map((idea,i)=>{
+      const selected=cartKeys().length===Object.keys(idea.qty).length&&cartKeys().every(k=>state.cart[k]===idea.qty[k]);
       const diff=idea.cost-target;
       const delta=diff===0?'Vừa đủ':(diff>0?'Vượt ':'Còn ')+money(Math.abs(diff));
       const lines=new Map();
@@ -613,7 +630,7 @@ function budgetView(){
         <span class="budgetPrice"><b>${money(idea.cost)}</b><em class="${diff>0?'over':''}">${delta}</em></span>
         <span>${names}</span>
         ${idea.order.some(o=>Object.keys(o.qty).length>1)?'<small>'+parts+'</small>':''}
-        <span class="budgetChoose">${count()?'Cập nhật giỏ':'Chọn vào giỏ'} ${icon('right')}</span>
+        <span class="budgetChoose">${selected?'Đang trong giỏ':count()?'Cập nhật giỏ':'Chọn vào giỏ'} ${icon(selected?'check':'right')}</span>
       </button>`;
     }).join('');
     if(scroll)sheet.scrollTop=output.offsetTop-sheet.querySelector('.sheetTop').offsetHeight-12;
@@ -640,6 +657,7 @@ function chooseBudgetIdea(index){
   const idea=budgetIdeas[index];
   if(!idea)return;
   delete state.undo;
+  state.budget=budgetRequest;
   state.cart={...idea.qty};
   state.sample=false;
   state.choice='exact';
@@ -739,6 +757,7 @@ document.addEventListener('click',async e=>{
     case 'reset':resetCart();break;
     case 'sample':
       delete state.undo;
+      delete state.budget;
       state.sample=true;
       state.cart={...shop.example};
       state.choice=state.ranges=null;
@@ -826,6 +845,7 @@ function applyMenus(){
       cartState.allowOther=true;
     }
     delete cartState.undo;
+    delete cartState.budget;
     cartState.choice=null;
     cartState.preview=false;
   }

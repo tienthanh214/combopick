@@ -22,7 +22,15 @@ const CartStorage=(()=>{
         range.min>=0&&range.min<=cart[id]&&range.max>=cart[id]&&range.max<=100));
       const hasRanges=Object.keys(ranges).length>0;
       if(value.sample===true&&!hasRanges)continue;
+      const budget=value.budget;
+      const validBudget=object(budget)&&object(budget.base)&&Array.isArray(budget.favorites)&&
+        Number.isSafeInteger(budget.amount)&&budget.amount>0&&budget.amount<=999999999&&
+        [0,5,10].includes(budget.percent)&&
+        Object.entries(budget.base).every(([k,n])=>Object.hasOwn(cart,k)&&Number.isSafeInteger(n)&&n>=1&&n<=cart[k])&&
+        Object.keys(ranges).every(k=>budget.base[k]>=ranges[k].min)&&
+        budget.favorites.every(k=>typeof k==='string'&&Object.hasOwn(cart,k));
       saved.set(id,{
+        ...(validBudget?{budget}:{}),
         cart,sample:false,promo:false,choice:null,ranges:hasRanges?ranges:null,
         allowOther:!hasRanges||value.allowOther!==false,preview:false
       });
@@ -36,7 +44,7 @@ const CartStorage=(()=>{
   function save(storage,brand,contexts,saved){
     if(!storage)return;
     const carts=Object.fromEntries([...saved].filter(([,state])=>!state.sample||state.ranges)
-      .map(([id,{cart,ranges,allowOther}])=>[id,{cart,ranges,allowOther}]));
+      .map(([id,{cart,ranges,allowOther,budget}])=>[id,{cart,ranges,allowOther,budget}]));
     try{storage.setItem(key,JSON.stringify({brand,contexts:Object.fromEntries(contexts),carts}))}
     catch{}
   }

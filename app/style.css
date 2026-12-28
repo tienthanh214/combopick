@@ -558,3 +558,4 @@ textarea{min-height:150px}
 #chosenFavorites:not(:empty){margin-bottom:12px}
 #chosenFavorites button{background:var(--red-soft);color:#a52f18;border-radius:18px;padding:8px 12px;font-size:13px}
 #chosenFavorites svg{width:16px;height:16px}
+#freshBudget{color:#a52f18;text-align:left;min-height:40px;font-size:13px}
