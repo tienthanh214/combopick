@@ -5,9 +5,9 @@ const files=[
   'app/type/jakarta.ttf','app/type/instrument/font.css','app/style.css',
   'app/menus.generated.js','app/menu-schema.js','app/menu-sync.js','app/menu-feed.js',
   'app/optimizer.js','app/budget.js','app/icons.js','app/sheet.js','app/pickers.js',
-  'app/cart-storage.js','app/install.js','app/ui.js'
+  'app/cart-storage.js','app/install.js','app/ui.js','app/analytics.js'
 ];
-const revision='2da8c2fb93310266';
+const revision='3a14a5801eaa9f8b';
 
 if(typeof module!=='undefined'){
   module.exports={files};
