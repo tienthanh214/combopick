@@ -12,7 +12,7 @@ const groups={all:'Tất cả',chicken:'Gà',burger:'Burger',bowl:'Cơm & mì',f
 function category(name){
   const s=plain(name);
   if(/^(burger|muffin)/.test(s))return 'burger';
-  if(/^(com |mi |my )/.test(s))return 'bowl';
+  if(/^(?:combo )?(com |mi |my )/.test(s))return 'bowl';
   if(/^(ga |canh ga|phi-le ga)/.test(s))return 'chicken';
   if(/^(pepsi|7 *up|lipton|tra |milo|aquafina|nuoc|mirinda|cacao|dasani|coke|coca|fanta|sprite|sua |ca phe|latte|americano|cappucino|matcha|mocha|so co la|caramen|tac muoi)/.test(s))return 'drink';
   return 'fries';
@@ -28,11 +28,24 @@ function symbol(name){
 let menuStorage;
 try{menuStorage=window.localStorage}catch{}
 const menuSync=MenuSync.create(window.foodMenus,{url:window.foodMenuFeed,storage:menuStorage});
+// The rice meals have published totals. Treat each as one complete serving
+// so an unspecified drink cannot satisfy a separate drink request.
+const riceMeals=new Set(['mc_com_ga_ran_1_mieng_kem_nuoc','mc_combo_com_ga_mam_toi_1_mieng_kem_nuoc']);
+function withRiceMeals(menu){
+  const items={...menu.items};
+  const offers=menu.offers.map(offer=>{
+    if(!riceMeals.has(offer.id)||offer.kind!=='unresolved'||offer.condition||offer.variants)return offer;
+    items[offer.id]=offer.name;
+    return {...offer,kind:'fixed',qty:{[offer.id]:1}};
+  });
+  return {...menu,items,offers};
+}
 // Keep published IDs and sync scopes stable for existing installs and carts.
 function displayMenus(snapshots){
-  if(!snapshots.some(m=>m.id==='bonchon-web')||!snapshots.some(m=>m.id==='bonchon'))return snapshots;
+  const groupBonchon=snapshots.some(m=>m.id==='bonchon-web')&&snapshots.some(m=>m.id==='bonchon');
   return snapshots.map(menu=>{
-    if(menu.id!=='bonchon'&&menu.id!=='bonchon-web')return menu;
+    if(menu.context?.family==='mcdonalds'&&menu.context.period==='Menu chính')return withRiceMeals(menu);
+    if(!groupBonchon||(menu.id!=='bonchon'&&menu.id!=='bonchon-web'))return menu;
     const tier=menu.id==='bonchon-web'?'Web Bonchon':'AEON Mall Tân Phú';
     return {...menu,brand:'Bonchon',context:{family:'bonchon',period:'Thực đơn',tier},
       sources:{...menu.sources,stores:'https://bonchon.com.vn/tin-tuc/danh-sach-nha-hang-bonchon-vietnam'}};
@@ -112,7 +125,7 @@ function choose(changeContext=false){
   if(!state.eligible)state.promo=false;
   packMap=ComboMath.packOptions(usable);
   // Keep the first few examples varied. Every other SKU retains menu order.
-  const featured=['mc_burger_big_mac','chicken','mc_khoai_tay_chien_size_vua','mc_coca_cola_150_kcal','nuggets','wings','fries','soda','tender','pepsi','zinger','burger','rice','pasta','tart'];
+  const featured=['mc_burger_big_mac','chicken',...riceMeals,'mc_khoai_tay_chien_size_vua','mc_coca_cola_150_kcal','nuggets','wings','fries','soda','tender','pepsi','zinger','burger','rice','pasta','tart'];
   const activeItems=new Set(usable.flatMap(o=>Object.keys(o.qty)));
   items=[...new Set([...featured,...Object.keys(shop.items)])].filter(k=>activeItems.has(k));
   el('filters').innerHTML=Object.entries(groups).filter(([k])=>k==='all'||items.some(id=>category(shop.items[id])===k)).map(([k,label])=>
