@@ -219,6 +219,12 @@ textarea{min-height:150px}
 .cartItem>div:first-child{overflow-wrap:anywhere}
 .cartItem small{margin-top:0}
 .cartItem strong{font-size:13px;text-align:right;white-space:nowrap;font-weight:680}
+.cartPackGuide{grid-column:1/-1;padding:7px 9px;border-radius:9px;background:#f7f6f2;font-size:12px}
+.cartPackTitle{font-weight:700;color:#49463f}
+.cartPackList{display:flex;flex-wrap:wrap;gap:4px 6px;list-style:none;margin:5px 0 0;padding:0}
+.cartPackList li{padding:3px 7px;border:1px solid #e6e3db;border-radius:7px;background:white;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cartPackNote{color:#695a46;line-height:1.5}
+.cartPackList+.cartPackNote{margin-top:5px}
 .miniStep{display:flex;align-items:center;border-radius:29px;background:#f5f4f0}
 .miniStep button{height:34px;width:32px;border-radius:50%;color:#383731}
 .miniStep button:last-child{color:var(--action)}

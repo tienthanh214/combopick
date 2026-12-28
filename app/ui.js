@@ -150,6 +150,23 @@ function allowed(k){
   return state.ranges?.[k]??{min:q,max:q};
 }
 const limitsLabel=r=>r.min===r.max?'Đúng '+r.min:r.min+'–'+r.max;
+function cartPackGuide(k,quantity,exactPrice){
+  const packs=packMap[k]||[];
+  const packOnly=packs[0]?.size>1;
+  const missing=result&&!exactPrice;
+  if(!packOnly&&!missing)return '';
+  const unit=shop.items[k].match(/\((miếng|cái|phần|ly|lon|chai)\)$/u)?.[1]||'phần';
+  const labels=packOnly?[...new Set(packs.map(({size,price})=>
+    'Gói '+size+' '+unit+' · '+money(price)))]:[];
+  const packList=labels.length?`<p class="cartPackTitle">Gói bán riêng</p>
+    <ul class="cartPackList" role="list">${labels.map(label=>'<li>'+label+'</li>').join('')}</ul>`:'';
+  const note=missing
+    ?(packs.length
+      ?'Các gói bán riêng không ghép được đúng '+quantity+' '+unit+'. Vẫn có thể tìm combo hoặc mua thêm.'
+      :'Menu chưa có giá bán riêng cho món này. Vẫn có thể tìm combo.')
+    :'';
+  return `<div class="cartPackGuide">${packList}${note?'<p class="cartPackNote">'+note+'</p>':''}</div>`;
+}
 function quantityRows(withPrices){
   return cartKeys().map(k=>{
     const q=state.cart[k], p=result?.separate[k];
@@ -159,6 +176,7 @@ function quantityRows(withPrices){
       ${state.ranges?.[k]?'<button class="limitTag" data-limit="'+k+'">'+limitsLabel(allowed(k))+' phần</button>':''}</div>
       <div class="miniStep">${control(-1,'minus','Bớt')}<b>${q}</b>${control(1,'plus','Thêm')}</div>
       ${withPrices?'<strong>'+(p?money(p.cost):'—')+'</strong>':''}
+      ${withPrices?cartPackGuide(k,q,p):''}
     </div>`;
   }).join('');
 }
@@ -256,10 +274,10 @@ function receipt(){
     ${state.promo?'<small>Chỉ bật khi quán xác nhận còn ưu đãi và cho phép dùng chung hoặc lặp lại.</small>':''}`;
   let html=title+quantityRows(true)+tools+'<div class="tear"></div>';
   if(!result)return html+'<p>'+safe(state.error)+'</p>'+alternatives();
-  const {singles,missing}=result;
+  const {singles}=result;
   const saving=planSaving();
-  html+=pair(plan?.dropped?'Mua riêng giỏ ban đầu':'Mua riêng từng món',singles===null?'—':money(singles),'separate');
-  if(missing.length)html+='<small>Thiếu giá mua riêng cho '+missing.map(name).join(', ')+'.</small>';
+  html+=pair(plan?.dropped?'Mua riêng giỏ ban đầu':'Giá riêng của giỏ',singles===null?'Chưa có giá':money(singles),'separate');
+  if(singles===null&&!plan?.dropped)html+='<small>Chưa thể so sánh tiền tiết kiệm vì có món thiếu giá riêng cho đúng số lượng.</small>';
   html+=alternatives();
   if(!plan)html+='<p>'+(result.suggestedTrade?'Chỉ có phương án bớt món. Chọn Linh hoạt nếu bạn đồng ý.':'Thử đổi số lượng hoặc giới hạn để tìm cách gọi phù hợp.')+'</p>';
   else {
