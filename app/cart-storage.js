@@ -38,6 +38,12 @@ const CartStorage=(()=>{
     for(const [family,id] of Object.entries(object(stored.contexts)?stored.contexts:{})){
       if(isBrand(family)&&byId.get(id)?.context?.family===family)contexts.set(family,id);
     }
+    // Older versions saved some menu IDs as standalone restaurants.
+    const family=byId.get(stored.brand)?.context?.family;
+    if(family&&family!==stored.brand&&isBrand(family)){
+      contexts.set(family,stored.brand);
+      return {saved,contexts,brand:family};
+    }
     return {saved,contexts,brand:isBrand(stored.brand)?stored.brand:null};
   }
 

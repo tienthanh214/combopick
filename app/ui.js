@@ -28,7 +28,17 @@ function symbol(name){
 let menuStorage;
 try{menuStorage=window.localStorage}catch{}
 const menuSync=MenuSync.create(window.foodMenus,{url:window.foodMenuFeed,storage:menuStorage});
-let menus=menuSync.menus;
+// Keep published IDs and sync scopes stable for existing installs and carts.
+function displayMenus(snapshots){
+  if(!snapshots.some(m=>m.id==='bonchon-web')||!snapshots.some(m=>m.id==='bonchon'))return snapshots;
+  return snapshots.map(menu=>{
+    if(menu.id!=='bonchon'&&menu.id!=='bonchon-web')return menu;
+    const tier=menu.id==='bonchon-web'?'Web Bonchon':'AEON Mall Tân Phú';
+    return {...menu,brand:'Bonchon',context:{family:'bonchon',period:'Thực đơn',tier},
+      sources:{...menu.sources,stores:'https://bonchon.com.vn/tin-tuc/danh-sach-nha-hang-bonchon-vietnam'}};
+  });
+}
+let menus=displayMenus(menuSync.menus);
 let pendingMenus=null;
 const restored=CartStorage.load(menuStorage,menus);
 const {saved,contexts:lastMenu}=restored;
@@ -53,10 +63,11 @@ function renderShopOptions(){
   if([...picker.options].some(o=>o.value===current))picker.value=current;
 }
 renderShopOptions();
-const contextName=()=>shop.context?[shop.context.period,shop.context.tier].join(' · '):(shop.scopeLabel||'');
+const contextName=()=>shop.scopeLabel||(shop.context?[shop.context.period,shop.context.tier].join(' · '):'');
 function choose(changeContext=false){
   const brandId=el('shop').value;
-  shop=menus.find(m=>m.id===(lastMenu.get(brandId)||brandId));
+  const defaultId=brandId==='bonchon'&&!saved.has(brandId)&&menus.some(m=>m.id==='bonchon-web')?'bonchon-web':brandId;
+  shop=menus.find(m=>m.id===(lastMenu.get(brandId)||defaultId));
   el('priceContext').hidden=!shop.context;
   if(shop.context){
     const family=menus.filter(m=>m.context?.family===brandId);
@@ -64,17 +75,18 @@ function choose(changeContext=false){
     lastMenu.set(brandId,shop.id);
     for(const [key,other] of [['period','tier'],['tier','period']]){
       const values=new Set(family.map(m=>m.context[key]));
+      el(key).parentElement.hidden=values.size===1;
       el(key).innerHTML=[...values].map(v=>family.some(m=>m.context[key]===v&&m.context[other]===shop.context[other])
         ?option(v,v):'<option disabled>'+safe(v)+' · Chưa có giá</option>').join('');
       el(key).value=shop.context[key];
     }
-    el('contextNote').innerHTML=link(shop.sources.stores,'Tra cửa hàng')+' · Mỗi bảng giá có giỏ riêng.<br>Combo chưa rõ thành phần chỉ hiện trong Bảng giá.';
+    const note=brandId==='bonchon'
+      ?'Số miếng trong mỗi gói có thể khác nhau.'
+      :'Combo chưa rõ thành phần chỉ hiện trong Bảng giá.';
+    el('contextNote').innerHTML=link(shop.sources.stores,'Tra cửa hàng')+' · Mỗi bảng giá có giỏ riêng.<br>'+note;
   }
-  el('menuScope').hidden=!shop.scopeLabel;
+  el('menuScope').hidden=!!shop.context||!shop.scopeLabel;
   el('menuScope').textContent=shop.scopeLabel||'';
-  if(shop.id==='bonchon'&&shop.scopeLabel){
-    el('menuScope').innerHTML='Giá tham khảo · '+safe(shop.scopeLabel)+' · '+link('https://bonchon.com.vn/tin-tuc/danh-sach-nha-hang-bonchon-vietnam','Các chi nhánh Bonchon');
-  }
   if(!saved.has(shop.id)){
     saved.set(shop.id,{cart:{},sample:false,promo:false,choice:null,ranges:null,allowOther:true,preview:false});
   }
@@ -833,7 +845,7 @@ function applyMenus(){
   if(!pendingMenus)return;
   if(sheet.open)sheet.close();
   const previous=new Map(menus.map(menu=>[menu.id,menu.version]));
-  menus=pendingMenus;
+  menus=displayMenus(pendingMenus);
   pendingMenus=null;
   let removed=0;
   for(const menu of menus){

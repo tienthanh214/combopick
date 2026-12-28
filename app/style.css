@@ -461,6 +461,10 @@ textarea{min-height:150px}
 }
 
 #priceContext{display:grid;grid-template-columns:170px 210px 1fr;align-items:end;gap:16px;padding-top:22px}
+#priceContext:has(label[hidden]){grid-template-columns:minmax(210px,260px) 1fr}
+@media(max-width:850px){
+  #priceContext:has(label[hidden]){grid-template-columns:minmax(0,1fr)}
+}
 #priceContext label,#contextNote,.cartContext{font-size:13px;color:var(--muted)}
 #priceContext select{display:block;margin-top:4px;color:var(--ink);font-size:15px;font-weight:650;min-height:44px}
 #contextNote{padding-bottom:3px}
@@ -503,6 +507,9 @@ textarea{min-height:150px}
 }
 @media(max-width:350px){
   #priceContext .picker{font-size:13px}
+  .logo{font-size:16px}
+  .bar{gap:6px}
+  .store{padding-left:6px;gap:3px}
 }
 
 #menuUpdate{display:flex;justify-content:space-between;align-items:center;gap:12px;
