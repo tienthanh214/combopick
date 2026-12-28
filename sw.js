@@ -4,10 +4,10 @@ const files=[
   'app/brand/combopick.svg','app/brand/icon-192.png','app/brand/icon-512.png','app/brand/touch-180.png',
   'app/type/jakarta.ttf','app/type/instrument/font.css','app/style.css',
   'app/menus.generated.js','app/menu-schema.js','app/menu-sync.js','app/menu-feed.js',
-  'app/optimizer.js','app/icons.js','app/sheet.js','app/pickers.js',
+  'app/optimizer.js','app/budget.js','app/icons.js','app/sheet.js','app/pickers.js',
   'app/cart-storage.js','app/install.js','app/ui.js'
 ];
-const revision='bf917e47c87ace68';
+const revision='59c964f0361b1e9b';
 
 if(typeof module!=='undefined'){
   module.exports={files};

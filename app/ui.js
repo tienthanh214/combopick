@@ -480,6 +480,178 @@ function changeQuantity(k,step,inline){
     (root.querySelector('[data-edit="'+k+'"][data-step="'+step+'"]:enabled')||first)?.focus({preventScroll:true});
   }
 }
+let budgetAmount='', budgetPercent=0, budgetIdeas=[];
+function setupBudgetFavorites(onChange){
+  const chosen=new Set();
+  const picker=el('budgetFavorites');
+  const query=el('favoriteQuery');
+  const list=el('favoriteOptions');
+  const eligible=new Set(ComboMath.available(shop,dateUsed(),state.promo).flatMap(o=>Object.keys(o.qty)));
+  const choices=items.filter(k=>!state.cart[k]&&eligible.has(k));
+  if(!state.allowOther||!choices.length||count()>=100){
+    picker.hidden=true;
+    return chosen;
+  }
+  function filterFavorites(){
+    const full=count()+chosen.size>=100;
+    const term=plain(query.value.trim());
+    const found=choices.filter(k=>plain(shop.items[k]).includes(term));
+    list.innerHTML=found.map(k=>`<label><input type="checkbox" value="${k}" ${chosen.has(k)?'checked':full?'disabled':''}>
+      ${name(k)}</label>`).join('')||'<small>Không tìm thấy món.</small>';
+  }
+  function updateFavorites(){
+    el('chosenFavorites').innerHTML=[...chosen].map(k=>
+      `<button type="button" data-favorite="${k}" aria-label="Bỏ ${name(k)}">${name(k)} ${icon('close')}</button>`).join('');
+    for(const option of list.querySelectorAll('input')){
+      option.checked=chosen.has(option.value);
+      option.disabled=!option.checked&&count()+chosen.size>=100;
+    }
+    onChange();
+  }
+  query.oninput=filterFavorites;
+  query.onkeydown=e=>{
+    if(e.key==='Enter')e.preventDefault();
+  };
+  list.onchange=e=>{
+    const k=e.target.value;
+    if(e.target.checked)chosen.add(k);
+    else chosen.delete(k);
+    updateFavorites();
+  };
+  el('chosenFavorites').onclick=e=>{
+    const button=e.target.closest('button');
+    if(!button)return;
+    chosen.delete(button.dataset.favorite);
+    updateFavorites();
+    picker.querySelector('summary').focus({preventScroll:true});
+  };
+  filterFavorites();
+  return chosen;
+}
+function budgetView(){
+  const context=[shop.brand,contextName()].filter(Boolean).map(safe).join(' · ');
+  openView('budget','Gợi ý theo ngân sách',`
+    <form id="budgetForm">
+      <small>${context}${state.preview?' · Giá đã lưu':''}</small>
+      <label for="budgetInput">Bạn muốn chi bao nhiêu?</label>
+      <div class="budgetAmount"><input id="budgetInput" inputmode="numeric" autocomplete="off"
+        placeholder="100.000" required value="${budgetAmount}" aria-label="Ngân sách (đồng)"><b>₫</b></div>
+      <div class="budgetPresets">${[50000,100000,200000].map(n=>
+        '<button type="button" data-amount="'+n+'">'+money(n)+'</button>').join('')}</div>
+      <fieldset><legend>Có thể chi thêm</legend>
+        ${[0,5,10].map(n=>`<label><input type="radio" name="over" value="${n}" ${budgetPercent===n?'checked':''}>
+          <span>${n?'+'+n+'%':'Không'}</span></label>`).join('')}
+      </fieldset>
+      <details id="budgetFavorites">
+        <summary>Món yêu thích <span>(tùy chọn)</span>${icon('down')}</summary>
+        <small>Mỗi gợi ý sẽ có ít nhất một phần của từng món bạn chọn.</small>
+        <input type="search" id="favoriteQuery" placeholder="Tìm món yêu thích…" aria-label="Tìm món yêu thích" autocomplete="off">
+        <div id="favoriteOptions"></div>
+      </details>
+      <div id="chosenFavorites"></div>
+      <small id="budgetHint"></small>
+      <button class="primary">Tìm gợi ý</button>
+    </form>
+    <div id="budgetResults" aria-live="polite"></div>`);
+  const form=el('budgetForm'), input=el('budgetInput'), output=el('budgetResults');
+  const favorites=setupBudgetFavorites(update);
+  function update(){
+    budgetIdeas=[];
+    output.replaceChildren();
+    budgetPercent=Number(form.elements.over.value);
+    const digits=input.value.replace(/[.,\s]/g,'');
+    const valid=/^[0-9]{1,9}$/.test(digits)&&Number(digits)>0;
+    input.setCustomValidity(valid?'':'Nhập số tiền từ 1 đến 999.999.999 ₫.');
+    budgetAmount=valid?Number(digits).toLocaleString('vi-VN'):'';
+    if(valid&&input.value!==budgetAmount){
+      const remaining=input.value.slice(input.selectionStart).replace(/\D/g,'').length;
+      input.value=budgetAmount;
+      let pos=input.value.length;
+      for(let n=remaining;n&&pos;){
+        if(input.value[--pos]!=='.')n--;
+      }
+      input.setSelectionRange(pos,pos);
+    }
+    const cap=valid?'Tối đa '+money(Math.floor(Number(digits)*(100+budgetPercent)/100))+'. ':'';
+    el('budgetHint').textContent=cap+(count()?'Giữ đủ các món trong giỏ và giới hạn đã đặt.':'Tìm tối đa 5 cách gọi gần ngân sách.');
+  }
+  function search(scroll=true){
+    if(!form.reportValidity())return;
+    if(scroll)el('budgetFavorites').open=false;
+    input.blur();
+    const cart={...state.cart};
+    for(const k of favorites)cart[k]=1;
+    const target=Number(budgetAmount.replaceAll('.',''));
+    try{
+      const options={...pricing(),cart,category};
+      budgetIdeas=BudgetSearch.suggest(shop,dateUsed(),target,budgetPercent,options);
+      if(!budgetIdeas.length&&Object.keys(cart).length){
+        const minimum=ComboMath.priceBasket(shop,cart,dateUsed(),options).best;
+        output.textContent=minimum&&minimum.cost>Math.floor(target*(100+budgetPercent)/100)
+          ?'Cần ít nhất '+money(minimum.cost)+' để gọi đủ món. Thử tăng ngân sách hoặc bớt món.'
+          :'Chưa tìm được cách gọi đủ món. Thử đổi món hoặc chỉnh giới hạn.';
+        return;
+      }
+    }catch(error){
+      output.textContent=error.message;
+      return;
+    }finally{
+      if(scroll&&output.textContent)output.scrollIntoView({block:'nearest'});
+    }
+    if(!budgetIdeas.length){
+      output.textContent='Chưa tìm được món phù hợp. Thử tăng ngân sách.';
+      return;
+    }
+    output.innerHTML='<h3>'+budgetIdeas.length+' gợi ý cho '+money(target)+'</h3>'+budgetIdeas.map((idea,i)=>{
+      const diff=idea.cost-target;
+      const delta=diff===0?'Vừa đủ':(diff>0?'Vượt ':'Còn ')+money(Math.abs(diff));
+      const lines=new Map();
+      for(const offer of idea.order)lines.set(offer,(lines.get(offer)||0)+1);
+      const names=[...lines].map(([offer,n])=>(n>1?n+' × ':'')+safe(offer.name)).join(' + ');
+      const parts=Object.entries(idea.qty).map(([k,n])=>n+' × '+name(k)).join(' · ');
+      return `<button class="budgetIdea" data-idea="${i}">
+        <span class="budgetPrice"><b>${money(idea.cost)}</b><em class="${diff>0?'over':''}">${delta}</em></span>
+        <span>${names}</span>
+        ${idea.order.some(o=>Object.keys(o.qty).length>1)?'<small>'+parts+'</small>':''}
+        <span class="budgetChoose">${count()?'Cập nhật giỏ':'Chọn vào giỏ'} ${icon('right')}</span>
+      </button>`;
+    }).join('');
+    if(scroll)sheet.scrollTop=output.offsetTop-sheet.querySelector('.sheetTop').offsetHeight-12;
+  }
+  input.oninput=update;
+  form.onchange=e=>{
+    if(e.target.name==='over'){
+      update();
+      if(budgetAmount)search(false);
+    }
+  };
+  form.onclick=e=>{
+    if(!e.target.dataset.amount)return;
+    input.value=e.target.dataset.amount;
+    update();
+    search(false);
+  };
+  form.onsubmit=e=>{e.preventDefault();search()};
+  update();
+  if(budgetAmount)search(false);
+  else input.focus({preventScroll:true});
+}
+function chooseBudgetIdea(index){
+  const idea=budgetIdeas[index];
+  if(!idea)return;
+  delete state.undo;
+  state.cart={...idea.qty};
+  state.sample=false;
+  state.choice='exact';
+  resetFilter();
+  refresh();
+  if(mobile.matches)basketView();
+  else {
+    sheet.close();
+    el('receipt').scrollTop=0;
+    el('receipt').scrollIntoView({block:'nearest'});
+  }
+}
 function compare(){
   openView('compare','So sánh số lượng',`<p>Chỉ thay đổi món đã chọn. Các món khác giữ nguyên. Giá bên dưới tính đúng số lượng từng dòng.</p>
   <label>Món cần thử<select id="flex">${cartKeys().map(k=>option(k,shop.items[k])).join('')}</select></label>
@@ -540,7 +712,8 @@ document.addEventListener('click',async e=>{
   const btn=e.target.closest('button');
   if(!btn)return;
   const {key,step,filter:f,do:action,plan:mode,edit,limit}=btn.dataset;
-  if(f){
+  if(btn.dataset.idea!==undefined)chooseBudgetIdea(Number(btn.dataset.idea));
+  else if(f){
     filter=f;
     list();
     btn.scrollIntoView({inline:'nearest',block:'nearest'});
@@ -575,6 +748,7 @@ document.addEventListener('click',async e=>{
       refresh();
       if(!sheet.open)el('receipt').querySelector('button')?.focus({preventScroll:true});
       break;
+    case 'budget':budgetView();break;
     case 'basket':basketView();break;
     case 'compare':compare();break;
     case 'show':showOrder();break;
