@@ -558,4 +558,8 @@ textarea{min-height:150px}
 #chosenFavorites:not(:empty){margin-bottom:12px}
 #chosenFavorites button{background:var(--red-soft);color:#a52f18;border-radius:18px;padding:8px 12px;font-size:13px}
 #chosenFavorites svg{width:16px;height:16px}
-#freshBudget{color:#a52f18;text-align:left;min-height:40px;font-size:13px}
+.budgetCart{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer}
+#keepBudgetCart{appearance:none;flex:none;width:44px;height:26px;border-radius:20px;margin:0;background:#858580;cursor:pointer;padding:3px}
+#keepBudgetCart:checked{background:var(--action)}
+#keepBudgetCart::before{content:"";display:block;width:20px;height:20px;background:white;border-radius:50%}
+#keepBudgetCart:checked::before{transform:translateX(18px)}

@@ -487,20 +487,16 @@ function changeQuantity(k,step,inline){
   }
 }
 let budgetIdeas=[], budgetRequest;
-function setupBudgetFavorites(base,onChange){
+function setupBudgetFavorites(onChange){
   const picker=el('budgetFavorites');
   const query=el('favoriteQuery');
   const list=el('favoriteOptions');
-  const eligible=new Set(ComboMath.available(shop,dateUsed(),state.promo).flatMap(o=>Object.keys(o.qty)));
-  const choices=items.filter(k=>!base[k]&&eligible.has(k));
-  const chosen=new Set((state.budget?.favorites||[]).filter(k=>choices.includes(k)));
-  const baseCount=Object.values(base).reduce((sum,n)=>sum+n,0);
-  if(!state.allowOther||!choices.length||baseCount>=100){
-    picker.hidden=true;
-    return chosen;
-  }
+  const eligible=new Set(ComboMath.available(shop,dateUsed()).flatMap(o=>Object.keys(o.qty)));
+  const choices=items.filter(k=>eligible.has(k));
+  const chosen=new Set((state.budget?.favorites||[]).filter(k=>eligible.has(k)));
+  picker.hidden=!choices.length;
   function filterFavorites(){
-    const full=baseCount+chosen.size>=100;
+    const full=chosen.size>=100;
     const term=plain(query.value.trim());
     const found=choices.filter(k=>plain(shop.items[k]).includes(term));
     list.innerHTML=found.map(k=>`<label><input type="checkbox" value="${k}" ${chosen.has(k)?'checked':full?'disabled':''}>
@@ -511,7 +507,7 @@ function setupBudgetFavorites(base,onChange){
       `<button type="button" data-favorite="${k}" aria-label="Bỏ ${name(k)}">${name(k)} ${icon('close')}</button>`).join('');
     for(const option of list.querySelectorAll('input')){
       option.checked=chosen.has(option.value);
-      option.disabled=!option.checked&&baseCount+chosen.size>=100;
+      option.disabled=!option.checked&&chosen.size>=100;
     }
     onChange();
   }
@@ -536,12 +532,9 @@ function setupBudgetFavorites(base,onChange){
   updateFavorites();
   return chosen;
 }
-function budgetView(ignoreCart=false,previous=null){
-  // An accepted idea is the output. Only the original requirements constrain a repeat search.
-  const base=ignoreCart?{}:{...(state.budget?.base??state.cart)};
-  const hasBase=Object.keys(base).length>0;
-  let budgetAmount=previous?.amount??state.budget?.amount?.toLocaleString('vi-VN')??'';
-  let budgetPercent=previous?.percent??state.budget?.percent??0;
+function budgetView(){
+  let budgetAmount=state.budget?.amount?.toLocaleString('vi-VN')??'';
+  let budgetPercent=state.budget?.percent??0;
   const context=[shop.brand,contextName()].filter(Boolean).map(safe).join(' · ');
   openView('budget','Gợi ý theo ngân sách',`
     <form id="budgetForm">
@@ -555,7 +548,8 @@ function budgetView(ignoreCart=false,previous=null){
         ${[0,5,10].map(n=>`<label><input type="radio" name="over" value="${n}" ${budgetPercent===n?'checked':''}>
           <span>${n?'+'+n+'%':'Không'}</span></label>`).join('')}
       </fieldset>
-      ${hasBase&&!state.ranges?'<button type="button" id="freshBudget">Tìm gợi ý mới, bỏ qua món trong giỏ</button>':''}
+      ${count()?`<label class="budgetCart">Giữ các món trong giỏ (${count()} phần)
+        <input type="checkbox" id="keepBudgetCart" role="switch" autocomplete="off"></label>`:''}
       <details id="budgetFavorites">
         <summary>Món yêu thích <span>(tùy chọn)</span>${icon('down')}</summary>
         <small>Mỗi gợi ý sẽ có ít nhất một phần của từng món bạn chọn.</small>
@@ -568,8 +562,8 @@ function budgetView(ignoreCart=false,previous=null){
     </form>
     <div id="budgetResults" aria-live="polite"></div>`);
   const form=el('budgetForm'), input=el('budgetInput'), output=el('budgetResults');
-  const favorites=setupBudgetFavorites(base,update);
-  if(el('freshBudget'))el('freshBudget').onclick=()=>budgetView(true,{amount:budgetAmount,percent:budgetPercent});
+  const keepCart=el('keepBudgetCart');
+  const favorites=setupBudgetFavorites(update);
   function update(){
     budgetIdeas=[];
     output.replaceChildren();
@@ -588,18 +582,26 @@ function budgetView(ignoreCart=false,previous=null){
       input.setSelectionRange(pos,pos);
     }
     const cap=valid?'Tối đa '+money(Math.floor(Number(digits)*(100+budgetPercent)/100))+'. ':'';
-    el('budgetHint').textContent=cap+(hasBase?'Giữ '+Object.entries(base).map(([k,n])=>n+' × '+shop.items[k]).join(', ')+'.':'Tìm tối đa 5 cách gọi gần ngân sách.');
+    const hint=keepCart?.checked
+      ?'Giữ '+cartKeys().map(k=>state.cart[k]+' × '+shop.items[k]).join(', ')+'.'
+      :count()?'Chọn gợi ý sẽ thay giỏ hiện tại.':'Tìm tối đa 5 cách gọi gần ngân sách.';
+    el('budgetHint').textContent=cap+hint;
   }
   function search(scroll=true){
     if(!form.reportValidity())return;
     if(scroll)el('budgetFavorites').open=false;
     input.blur();
+    const base=keepCart?.checked?{...state.cart}:{};
     const cart={...base};
-    for(const k of favorites)cart[k]=1;
+    for(const k of favorites)cart[k]??=1;
     const target=Number(budgetAmount.replaceAll('.',''));
     try{
       budgetRequest={base,favorites:[...favorites],amount:target,percent:budgetPercent};
-      const options={...pricing(),cart,category};
+      if(keepCart?.checked&&!state.allowOther&&[...favorites].some(k=>!base[k])){
+        output.textContent='Giới hạn giỏ không cho thêm món mới. Bỏ chọn món yêu thích ngoài giỏ hoặc tắt giữ món.';
+        return;
+      }
+      const options=keepCart?.checked?{...pricing(),cart,category}:{cart,category};
       budgetIdeas=BudgetSearch.suggest(shop,dateUsed(),target,budgetPercent,options);
       if(!budgetIdeas.length&&Object.keys(cart).length){
         const minimum=ComboMath.priceBasket(shop,cart,dateUsed(),options).best;
@@ -630,14 +632,14 @@ function budgetView(ignoreCart=false,previous=null){
         <span class="budgetPrice"><b>${money(idea.cost)}</b><em class="${diff>0?'over':''}">${delta}</em></span>
         <span>${names}</span>
         ${idea.order.some(o=>Object.keys(o.qty).length>1)?'<small>'+parts+'</small>':''}
-        <span class="budgetChoose">${selected?'Đang trong giỏ':count()?'Cập nhật giỏ':'Chọn vào giỏ'} ${icon(selected?'check':'right')}</span>
+        <span class="budgetChoose">${selected?'Đang trong giỏ':keepCart?.checked?'Cập nhật giỏ':count()?'Thay giỏ hiện tại':'Chọn vào giỏ'} ${icon(selected?'check':'right')}</span>
       </button>`;
     }).join('');
     if(scroll)sheet.scrollTop=output.offsetTop-sheet.querySelector('.sheetTop').offsetHeight-12;
   }
   input.oninput=update;
   form.onchange=e=>{
-    if(e.target.name==='over'){
+    if(e.target.name==='over'||e.target===keepCart){
       update();
       if(budgetAmount)search(false);
     }
@@ -657,6 +659,11 @@ function chooseBudgetIdea(index){
   const idea=budgetIdeas[index];
   if(!idea)return;
   delete state.undo;
+  if(!Object.keys(budgetRequest.base).length){
+    state.ranges=null;
+    state.allowOther=true;
+    state.promo=false;
+  }
   state.budget=budgetRequest;
   state.cart={...idea.qty};
   state.sample=false;
