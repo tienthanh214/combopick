@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ComboPick · Tìm combo tiết kiệm</title>
+<meta name="theme-color" content="#f8f8f5">
+<meta name="apple-mobile-web-app-title" content="ComboPick">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="app/brand/touch-180.png">
+<link rel="icon" href="app/brand/combopick.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app/type/instrument/font.css">
+<link rel="stylesheet" href="app/style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="logo"><svg aria-hidden="true" viewBox="0 0 42 44"><path d="M3 15Q3 11 8 11H34Q39 11 39 15L41 35Q41 42 34 42H8Q1 42 1 35Z" fill="currentColor"/><g fill="none" stroke-width="3.6" stroke-linecap="round"><path d="M13 14V11a8 8 0 1 1 16 0v3" stroke="currentColor"/><path d="M12 25c3 10 15 10 18 0" stroke="white"/></g></svg>ComboPick</div>
+  <label class="store"><span id="brand"></span><span data-icon="down"></span><select id="shop" aria-label="Chọn nhà hàng"></select></label>
+  <nav><button data-do="catalog" aria-label="Bảng giá"><span data-icon="book"></span><span>Bảng giá</span></button>
+    <button data-do="help" aria-label="Cách dùng"><span data-icon="help"></span><span>Cách dùng</span></button></nav>
+</div></header>
+<main class="wrap">
+  <div id="notice" hidden></div>
+  <div id="menuUpdate" hidden role="status"><span id="menuUpdateText"></span><button data-do="applyMenus">Dùng giá mới</button></div>
+  <div id="priceContext" hidden>
+    <label>Thực đơn<select id="period"></select></label>
+    <label>Bảng giá áp dụng<select id="tier"></select></label>
+    <div id="contextNote"></div>
+  </div>
+  <p id="menuScope" hidden></p>
+  <div id="order">
+    <section id="menu">
+      <div class="tools">
+        <div class="menuTitle"><h1>Chọn món</h1><span id="cartCount" class="sample" hidden>Giỏ mẫu</span>
+        </div>
+        <div class="search"><span data-icon="search"></span><input id="search" placeholder="Tìm món..." type="search" aria-label="Tìm món" autocomplete="off"></div></div>
+      <div id="filters" role="group" aria-label="Nhóm món"></div>
+      <div id="list"></div>
+    </section>
+    <aside id="side"><div id="receipt"></div></aside>
+    <div id="dock">
+      <div id="dockTotal"></div>
+      <button id="dockReset" data-do="reset"></button>
+      <button id="openCart" class="primary" data-do="basket" aria-haspopup="dialog" aria-controls="sheet"></button>
+    </div>
+  </div>
+  <section id="reference" hidden></section>
+  <footer><div id="info"></div>
+    <button id="installApp" class="refreshMenus" data-do="install" hidden>Cài ComboPick</button>
+  </footer>
+</main>
+<div id="status" class="sr" role="status"></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheetTop">
+  <div id="grip" aria-hidden="true" hidden></div>
+  <button id="back" data-do="back" aria-label="Quay lại giỏ" hidden><span data-icon="right"></span></button>
+  <h2 id="sheetTitle"></h2>
+  <button id="expand" data-do="expand" class="square" hidden></button><button class="square" data-do="close" aria-label="Đóng" autofocus><span data-icon="close"></span></button></div><div id="body"></div></dialog>
+<script src="app/menus.generated.js"></script>
+<script src="app/menu-schema.js"></script>
+<script src="app/menu-sync.js"></script>
+<script src="app/menu-feed.js"></script>
+<script src="app/optimizer.js"></script>
+<script src="app/icons.js"></script>
+<script src="app/sheet.js"></script>
+<script src="app/pickers.js"></script>
+<script src="app/cart-storage.js"></script>
+<script src="app/install.js"></script>
+<script src="app/ui.js"></script>
+</body></html>

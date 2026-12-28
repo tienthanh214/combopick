@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "ComboPick",
+  "short_name": "ComboPick",
+  "description": "Tìm cách gọi món và combo có giá tốt.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f8f5",
+  "theme_color": "#f8f8f5",
+  "icons": [
+    {"src": "app/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "app/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

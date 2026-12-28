@@ -1,0 +1,673 @@
+'use strict';
+const el=id=>document.getElementById(id);
+const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const money=n=>n.toLocaleString('vi-VN')+' ₫';
+const option=(k,v)=>'<option value="'+safe(k)+'">'+safe(v)+'</option>';
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
+const day=s=>s.split('-').reverse().join('/');
+const link=(url,title)=>'<a href="'+safe(url)+'" target="_blank" rel="noopener noreferrer">'+safe(title)+'</a>';
+const pair=(label,price,cls='')=>`<div class="line ${cls}"><span>${label}</span><strong>${price}</strong></div>`;
+const plain=name=>name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d');
+const groups={all:'Tất cả',chicken:'Gà',burger:'Burger',bowl:'Cơm & mì',fries:'Ăn kèm',drink:'Đồ uống'};
+function category(name){
+  const s=plain(name);
+  if(/^(burger|muffin)/.test(s))return 'burger';
+  if(/^(com |mi |my )/.test(s))return 'bowl';
+  if(/^(ga |canh ga|phi-le ga)/.test(s))return 'chicken';
+  if(/^(pepsi|7 *up|lipton|tra |milo|aquafina|nuoc|mirinda|cacao|dasani|coke|coca|fanta|sprite|sua |ca phe|latte|americano|cappucino|matcha|mocha|so co la|caramen|tac muoi)/.test(s))return 'drink';
+  return 'fries';
+}
+function symbol(name){
+  const group=category(name);
+  const s=plain(name);
+  if(/^(mi |my )/.test(s))return 'pasta';
+  if(group!=='fries'||s.startsWith('khoai tay chi'))return group;
+  if(/^(sup |soup |khoai tay nghien|salad|bap cai)/.test(s))return 'bowl';
+  return /^(banh |pho mai|khoai |muc )/.test(s)?'side':'other';
+}
+let menuStorage;
+try{menuStorage=window.localStorage}catch{}
+const menuSync=MenuSync.create(window.foodMenus,{url:window.foodMenuFeed,storage:menuStorage});
+let menus=menuSync.menus;
+let pendingMenus=null;
+const restored=CartStorage.load(menuStorage,menus);
+const {saved,contexts:lastMenu}=restored;
+function persistCart(){
+  CartStorage.save(menuStorage,el('shop').value,lastMenu,saved);
+}
+const sheet=el('sheet');
+const mobile=matchMedia('(max-width: 850px)');
+const drawer=setupBasketSheet(sheet);
+const count=()=>Object.values(state.cart).reduce((a,b)=>a+b,0);
+const name=k=>safe(shop.items[k]);
+const cartKeys=()=>Object.keys(state.cart);
+const dateUsed=()=>state.preview?shop.observed:today();
+const stale=()=>today()<shop.observed||today()>shop.reviewBy;
+let shop,state,packMap,items,filter,result,plan,view,flex,orderText;
+document.querySelectorAll('[data-icon]').forEach(span=>span.innerHTML=icon(span.dataset.icon));
+function renderShopOptions(){
+  const picker=el('shop');
+  const current=picker.value||restored.brand||'kfc';
+  picker.innerHTML=menus.filter(m=>!m.context||m.id===m.context.family)
+    .map(m=>option(m.id,m.brand+(m.example?'':' · Tham khảo'))).join('');
+  if([...picker.options].some(o=>o.value===current))picker.value=current;
+}
+renderShopOptions();
+const contextName=()=>shop.context?[shop.context.period,shop.context.tier].join(' · '):(shop.scopeLabel||'');
+function choose(changeContext=false){
+  const brandId=el('shop').value;
+  shop=menus.find(m=>m.id===(lastMenu.get(brandId)||brandId));
+  el('priceContext').hidden=!shop.context;
+  if(shop.context){
+    const family=menus.filter(m=>m.context?.family===brandId);
+    if(changeContext)shop=family.find(m=>m.context.period===el('period').value&&m.context.tier===el('tier').value);
+    lastMenu.set(brandId,shop.id);
+    for(const [key,other] of [['period','tier'],['tier','period']]){
+      const values=new Set(family.map(m=>m.context[key]));
+      el(key).innerHTML=[...values].map(v=>family.some(m=>m.context[key]===v&&m.context[other]===shop.context[other])
+        ?option(v,v):'<option disabled>'+safe(v)+' · Chưa có giá</option>').join('');
+      el(key).value=shop.context[key];
+    }
+    el('contextNote').innerHTML=link(shop.sources.stores,'Tra cửa hàng')+' · Mỗi bảng giá có giỏ riêng.<br>Combo chưa rõ thành phần chỉ hiện trong Bảng giá.';
+  }
+  el('menuScope').hidden=!shop.scopeLabel;
+  el('menuScope').textContent=shop.scopeLabel||'';
+  if(!saved.has(shop.id)){
+    saved.set(shop.id,{cart:{},sample:false,promo:false,choice:null,ranges:null,allowOther:true,preview:false});
+  }
+  state=saved.get(shop.id);
+  persistCart();
+  el('brand').innerHTML=`<b class="monogram">${safe(shop.id==='kfc'?'KFC':shop.brand[0])}</b><strong>${safe(shop.brand)}</strong>`;
+  el('search').value='';
+  filter='all';
+  Pickers.sync();
+  const usable=ComboMath.available(shop,dateUsed(),true);
+  const active=usable.some(o=>o.kind==='fixed');
+  el('notice').hidden=!stale();
+  el('notice').innerHTML=stale()?`Giá lưu ngày ${day(shop.observed)} cần được kiểm tra lại. ${state.preview?'Đang dùng giá cũ, không áp dụng ưu đãi.':shop.offers.some(o=>o.kind==='fixed')?'<button data-do="preview">Thử với giá đã lưu</button>':''}`:'';
+  el('order').hidden=!active;
+  el('reference').hidden=active;
+  el('info').innerHTML=source()+(menuSync.enabled
+    ?'<br><button class="refreshMenus" data-do="syncMenus">Kiểm tra giá mới</button><small id="syncMessage" role="status"></small>':'');
+  if(!active){
+    el('reference').innerHTML=`<h1>${safe(shop.brand)}</h1><p>Chỉ xem giá tham khảo. Chưa đủ dữ liệu để tính combo.</p>${catalog()}`;
+    return;
+  }
+  state.eligible=!state.preview&&usable.some(o=>o.kind==='promo');
+  if(!state.eligible)state.promo=false;
+  packMap=ComboMath.packOptions(usable);
+  // Keep the first few examples varied. Every other SKU retains menu order.
+  const featured=['mc_burger_big_mac','chicken','mc_khoai_tay_chien_size_vua','mc_coca_cola_150_kcal','nuggets','wings','fries','soda','tender','pepsi','zinger','burger','rice','pasta','tart'];
+  const activeItems=new Set(usable.flatMap(o=>Object.keys(o.qty)));
+  items=[...new Set([...featured,...Object.keys(shop.items)])].filter(k=>activeItems.has(k));
+  el('filters').innerHTML=Object.entries(groups).filter(([k])=>k==='all'||items.some(id=>category(shop.items[id])===k)).map(([k,label])=>
+    `<button data-filter="${k}">${icon(k)}${label}</button>`).join('');
+  el('filters').scrollLeft=0;
+  refresh();
+  el('receipt').scrollTop=0;
+}
+function source(){
+  return `${link(shop.sources.main,'Nguồn giá '+shop.brand)} · ${contextName()?safe(contextName()):shop.scope==='VN-public'?(shop.channel==='delivery'?'Web giao hàng · Chưa chọn địa chỉ':'Web Việt Nam · Chưa chọn chi nhánh'):'Hà Nội'} · ${day(shop.observed)}<br>Giá tham khảo, chưa gồm phí giao hàng. Kiểm tra giá tại chi nhánh trước khi gọi.`;
+}
+function catalog(){
+  const labels={promo:'Ưu đãi',fixed:'Niêm yết',from:'Giá từ',unresolved:'Chưa rõ thành phần','per-person':'Mỗi người'};
+  return `<p>${source()}</p><p>${safe(shop.note)}</p>`+shop.offers.flatMap(ComboMath.choices).map(o=>{
+    const desc=Object.entries(o.qty).map(([id,n])=>n+' × '+name(id)).join(', ');
+    const detail=[labels[o.kind],desc,o.condition&&safe(o.condition),o.maxPerOrder&&'Tối đa '+o.maxPerOrder,o.starts&&'Từ '+day(o.starts),o.ends&&'Đến '+day(o.ends)].filter(Boolean);
+    return `<div class="entry">${pair(link(shop.sources[o.source],o.name),money(o.price))}<small>${detail.join(' · ')}</small></div>`;
+  }).join('');
+}
+function row(k){
+  const q=state.cart[k]||0, label=name(k), packs=packMap[k], first=packs?.[0];
+  const deal=packs?.find(p=>p.size>first.size&&p.price*first.size<p.size*first.price);
+  let detail=first?money(first.price)+(first.size>1?' / gói '+first.size:''):'Chỉ có trong combo';
+  if(deal)detail+=`<span class="bulk">Gói ${deal.size} · ${money(deal.price)}</span>`;
+  const toggle=(n,txt,sym)=>`<button class="${sym}" data-key="${k}" data-step="${n}" aria-label="${txt} ${label}" ${n>0&&count()>=100?'disabled':''}>${icon(sym)}</button>`;
+  return `<div class="dish" id="dish-${k}">${food(symbol(shop.items[k]))}
+    <div class="description"><div class="dishName">${label}</div><div class="price">${detail}</div></div>
+    <div class="step ${q?'selected':''}">${q?toggle(-1,'Bớt','minus')+'<b>'+q+'</b>':''}${toggle(1,'Thêm','plus')}</div></div>`;
+}
+function list(){
+  const query=plain(el('search').value.trim());
+  el('filters').querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.filter===filter));
+  const found=items.filter(k=>(filter==='all'||category(shop.items[k])===filter)&&plain(shop.items[k]).includes(query));
+  el('list').innerHTML=found.map(row).join('')||'<div class="empty">Không tìm thấy món phù hợp.<br><button data-do="all">Xem tất cả món</button></div>';
+}
+function qtyBreakdown(k){
+  const separate=result?.separate[k];
+  if(!separate||separate.packs[0].size===1)return '';
+  const amounts=new Map();
+  separate.packs.forEach(p=>amounts.set(p.size,(amounts.get(p.size)||0)+1));
+  return '<small>'+[...amounts].map(([q,n])=>q===1?n+' lẻ':(n===1?'':n+' × ')+'gói '+q).join(' + ').replace(/^g/,'G')+'</small>';
+}
+function orderLines(){
+  const totals=new Map();
+  for(const id of plan.order)totals.set(id,(totals.get(id)||0)+1);
+  return [...totals].map(([i,n])=>({n,o:result.lines[i]}));
+}
+function allowed(k){
+  const q=state.cart[k];
+  return state.ranges?.[k]??{min:q,max:q};
+}
+const limitsLabel=r=>r.min===r.max?'Đúng '+r.min:r.min+'–'+r.max;
+function quantityRows(withPrices){
+  return cartKeys().map(k=>{
+    const q=state.cart[k], p=result?.separate[k];
+    const control=(step,sym,action)=>`<button data-edit="${k}" data-step="${step}" aria-label="${action} ${name(k)} trong giỏ" ${step>0&&count()>=100?'disabled':''}>${icon(sym)}</button>`;
+    return `<div class="cartItem">
+      <div><span>${name(k)}</span>${withPrices?qtyBreakdown(k):''}
+      ${state.ranges?.[k]?'<button class="limitTag" data-limit="'+k+'">'+limitsLabel(allowed(k))+' phần</button>':''}</div>
+      <div class="miniStep">${control(-1,'minus','Bớt')}<b>${q}</b>${control(1,'plus','Thêm')}</div>
+      ${withPrices?'<strong>'+(p?money(p.cost):'—')+'</strong>':''}
+    </div>`;
+  }).join('');
+}
+function differences(p){
+  return result.changes(p).map(({key,delta})=>delta<0
+    ?shop.items[key]+' '+state.cart[key]+' → '+(state.cart[key]+delta)
+    :'+'+delta+' '+shop.items[key]).join(' · ');
+}
+function alternatives(){
+  const {exact,more,quote,suggestedTrade:trade,best}=result||{};
+  const empty=!count();
+  const canDrop=cartKeys().some(k=>allowed(k).min<state.cart[k]);
+  const canAdd=state.allowOther||cartKeys().some(k=>!state.ranges?.[k]||allowed(k).max>state.cart[k]);
+  const useMore=more&&best===more;
+  const extra=useMore?more:quote;
+  function choice(mode,title,p,hint=''){
+    const changed=p&&differences(p);
+    const lines=[changed,hint].filter(Boolean).map(s=>'<small>'+safe(s)+'</small>').join('');
+    const contents=`<span>${title}${p&&p===best?' <em>Rẻ nhất đủ món</em>':''}${lines}</span>`;
+    if(!p)return `<div class="way unavailable">${contents}</div>`;
+    return `<button class="way" data-plan="${mode}" aria-pressed="${plan===p}">
+      ${contents}<b>${money(p.cost)}</b></button>`;
+  }
+  let exactHint='',moreHint='',flexHint='';
+  if(empty){
+    exactHint='Giữ đúng món và số lượng bạn chọn.';
+    moreHint='Tìm combo có thêm món với giá thấp hơn.';
+    flexHint='Thêm món vào giỏ để đặt mức tối thiểu và tối đa.';
+  }else if(!result){
+    exactHint=moreHint='Chưa tính được giá cho giỏ này.';
+    flexHint='Thử thu hẹp khoảng số lượng.';
+  }else{
+    if(!exact)exactHint='Không có cách ghép đúng số lượng này.';
+    if(!extra){
+      if(!canAdd)moreHint='Giới hạn hiện tại không cho phép thêm món.';
+      else if(!exact)moreHint='Không có combo nào đủ món trong giới hạn.';
+      else if(state.ranges&&!more)moreHint='Không có cách mua thêm trong giới hạn.';
+      else moreHint='Thêm món không rẻ hơn gọi đúng số lượng.';
+    }else if(exact&&quote&&!useMore){
+      const diff=extra.cost-exact.cost;
+      moreHint=diff?'Tốn thêm '+money(diff)+'.':'Bằng giá gọi đúng số lượng.';
+    }
+    if(!state.ranges)flexHint='Điều chỉnh số lượng';
+    else if(!canDrop)flexHint='Mức tối thiểu đang giữ đủ mọi món.';
+    else if(result.suggestionLimited)flexHint='Hãy thu hẹp giới hạn để so sánh.';
+    else if(!trade&&result.trade)flexHint='Chưa có combo lợi hơn mà vẫn giữ từng loại món.';
+    else if(!trade)flexHint=best?'Bớt món trong giới hạn này không giảm giá.':'Không có cách ghép nào trong giới hạn này.';
+    else if(best)flexHint='Mua riêng phần còn lại · '+money(trade.retainedCost);
+    else flexHint='Cần bớt món. Chọn nếu bạn đồng ý.';
+  }
+  const flex=trade||empty?choice('suggestedTrade','Linh hoạt',trade,flexHint):
+    `<button class="way configure" data-do="limits" aria-expanded="false"><span>Linh hoạt<small>${flexHint}</small></span>${icon('down')}</button>`;
+  return `<div class="alternatives" role="group" aria-label="Ba cách gọi món">
+    ${choice('exact','Đúng nhu cầu',exact,exactHint)}
+    ${choice(useMore?'more':'quote','Mua thêm',extra,moreHint)}
+    ${flex}
+    ${trade?'<button class="limitsBtn" data-do="limits" aria-expanded="false">'+icon('sliders')+'Sửa giới hạn số lượng</button>':''}
+  </div>`;
+}
+function resetControl(){
+  if(count())return icon('trash')+'Xóa giỏ';
+  if(state.undo)return icon('undo')+'Hoàn tác';
+  return '';
+}
+function resetCart(){
+  if(state.undo){
+    Object.assign(state,state.undo);
+    delete state.undo;
+  }else if(count()){
+    const {cart,sample,choice,ranges,promo,allowOther}=state;
+    state.undo={cart,sample,choice,ranges,promo,allowOther};
+    Object.assign(state,{cart:{},sample:false,choice:null,ranges:null,promo:false,allowOther:true});
+  }
+  refresh();
+  el('receipt').scrollTop=0;
+  if(!sheet.open)(mobile.matches?el('dockReset'):el('receipt').querySelector('[data-do="reset"]'))?.focus({preventScroll:true});
+  if(sheet.open){
+    sheet.scrollTop=0;
+    sheet.querySelector('[data-do="reset"]')?.focus({preventScroll:true});
+  }
+}
+function planSaving(){
+  if(!plan)return null;
+  if(plan.dropped)return plan.dealSaving;
+  return result.singles===null?null:result.singles-plan.cost;
+}
+function receipt(){
+  const title=`<div class="head"><h2>${icon('bag')}Giỏ của bạn</h2>${state.sample?'<span class="sample">Giỏ mẫu</span>':''}
+    ${resetControl()?'<button data-do="reset" class="clearCart">'+resetControl()+'</button>':''}</div>${shop.context?'<small class="cartContext">'+safe(contextName())+'</small>':''}`;
+  if(!count())return title+`<div class="emptyCart">${state.undo?'Đã xóa giỏ.':'Chọn món để so sánh giá.'}
+    ${shop.example?'<button data-do="sample">Dùng giỏ mẫu</button>':''}</div>${alternatives()}`;
+  const promo=state.eligible?`<label class="promo"><input type="checkbox" data-promo ${state.promo?'checked':''}>Ưu đãi tại quán</label>`:'';
+  const tools=`<div class="basketTools">
+    <button class="compare" data-do="compare">${icon('sliders')}So sánh số lượng</button>${promo}</div>
+    ${state.promo?'<small>Chỉ bật khi quán xác nhận còn ưu đãi và cho phép dùng chung hoặc lặp lại.</small>':''}`;
+  let html=title+quantityRows(true)+tools+'<div class="tear"></div>';
+  if(!result)return html+'<p>'+safe(state.error)+'</p>'+alternatives();
+  const {singles,missing}=result;
+  const saving=planSaving();
+  html+=pair(plan?.dropped?'Mua riêng giỏ ban đầu':'Mua riêng từng món',singles===null?'—':money(singles),'separate');
+  if(missing.length)html+='<small>Thiếu giá mua riêng cho '+missing.map(name).join(', ')+'.</small>';
+  html+=alternatives();
+  if(!plan)html+='<p>'+(result.suggestedTrade?'Chỉ có phương án bớt món. Chọn Linh hoạt nếu bạn đồng ý.':'Thử đổi số lượng hoặc giới hạn để tìm cách gọi phù hợp.')+'</p>';
+  else {
+    html+=pair('Tổng đề xuất',money(plan.cost),'total');
+    if(saving>0)html+=pair(icon('ticket')+(plan.dropped?'Tiết kiệm từ combo':'Tiết kiệm'),money(saving),'saved');
+    else if(saving===0)html+='<p class="same">Bằng giá mua riêng giỏ gốc.</p>';
+    else if(saving<0)html+='<p class="same">Cao hơn mua riêng giỏ gốc '+money(-saving)+'.</p>';
+    const order=orderLines();
+    html+=`<div class="summary" role="group" aria-label="Cách gọi">${order.map(({n,o})=>pair(n+' × '+safe(o.name),money(o.price*n))).join('')}</div>`;
+  }
+  html+='<p class="source">'+source()+'</p>';
+  if(plan)html+=`<div class="openSlip">
+    <div class="slipAmount"><b>${money(plan.cost)}</b>
+    <small>${saving>0?'Tiết kiệm '+money(saving):'Tổng đề xuất'}</small></div>
+    <button data-do="show" aria-label="Xem phiếu gọi món" class="primary">${icon('receipt')}<span>Xem phiếu<span class="fullLabel"> gọi món</span></span></button></div>`;
+  return html;
+}
+function pricing(){
+  return {promos:state.promo,ranges:state.ranges,allowOther:state.allowOther};
+}
+function refresh(focusKey,step){
+  persistCart();
+  result=plan=null;
+  if(count()){
+    try{
+      result=ComboMath.priceBasket(shop,state.cart,dateUsed(),pricing());
+      plan=result[state.choice]||result.best;
+    }catch(err){state.error=err.message}
+  }
+  if(focusKey){
+    // Only the edited row changes, except at the basket limit.
+    el('dish-'+focusKey).outerHTML=row(focusKey);
+    if(count()>=99)el('list').querySelectorAll('.plus').forEach(button=>button.disabled=count()>=100);
+  }else list();
+  const saving=planSaving();
+  const total=plan?money(plan.cost):count()?'Chưa có giá':'0 ₫';
+  const note=plan?.dropped?(plan.extra?'Đổi món':'Bớt '+plan.dropped+' phần'):plan?.extra?'+'+plan.extra+' phần':'';
+  const message=saving>0?'Tiết kiệm '+money(saving):count()?'Tổng đề xuất':'Thêm món để bắt đầu';
+  const removed=state.undo&&Object.values(state.undo.cart).reduce((sum,n)=>sum+n,0);
+  const cleared=removed?'Đã xóa '+removed+' phần':'';
+  el('cartCount').hidden=!state.sample;
+  el('dockTotal').innerHTML=removed?cleared:
+    `<b>${total}</b>${note?'<em>'+note+'</em>':''}<small>${message}</small>`;
+  const reset=el('dockReset');
+  reset.hidden=!count()&&!removed;
+  reset.classList.toggle('undo',!!removed);
+  reset.innerHTML=removed?resetControl():icon('trash');
+  reset.setAttribute('aria-label',removed?'Hoàn tác':'Xóa giỏ');
+  el('openCart').hidden=!!removed;
+  el('openCart').innerHTML=icon('bag')+'Xem giỏ'+(count()?' · '+count():'');
+  el('status').textContent=removed?cleared+'. Có thể hoàn tác.':count()+' phần. '+total+'. '+message+(note?'. '+note:'');
+  el('receipt').innerHTML=receipt();
+  if(sheet.open&&view==='basket')basketView();
+  if(focusKey){
+    const dish=el('dish-'+focusKey);
+    (dish?.querySelector('[data-step="'+step+'"]:enabled')||dish?.querySelector('button:enabled'))?.focus({preventScroll:true});
+  }
+}
+function openView(key,title,html){
+  if(!sheet.open)leaveLimits(false);
+  const oldPosition=sheet.open&&view===key?sheet.scrollTop:0;
+  view=key;
+  drawer.setView(key,mobile.matches);
+  el('sheetTitle').textContent=title;
+  el('body').innerHTML=html;
+  if(!sheet.open)sheet.showModal();
+  sheet.scrollTop=oldPosition;
+  sheet.querySelector('[autofocus]').focus({preventScroll:true});
+}
+function basketView(){
+  openView('basket',state.sample?'Giỏ mẫu':'Giỏ của bạn',receipt());
+}
+function showOrder(){
+  const orders=orderLines();
+  const details=({n,o})=>{
+    const parts=Object.entries(o.qty).map(([k,q])=>q*n+' × '+shop.items[k]);
+    if(parts[0]===n+' × '+o.name&&parts.length===1)parts.pop();
+    if(o.kind==='promo')parts.push('Ưu đãi');
+    return parts.join(' · ');
+  };
+  const changes=differences(plan);
+  orderText=[shop.brand,contextName(),...orders.flatMap(line=>[line.n+' × '+line.o.name+' — '+money(line.n*line.o.price),details(line)]),
+    changes&&'So với giỏ gốc · '+changes,'Tổng đề xuất '+money(plan.cost),'Giá tham khảo ngày '+day(shop.observed)].filter(Boolean).join('\n');
+  openView('show','Phiếu gọi món',`<div class="paper"><h3>${safe(shop.brand)} · Cách gọi</h3>${contextName()?'<small>'+safe(contextName())+'</small>':''}
+    ${orders.map(({n,o})=>`<div class="entry">${pair(n+' × '+safe(o.name),money(n*o.price))}
+    <small>${safe(details({n,o}))}</small></div>`).join('')}
+    ${pair('Tổng đề xuất',money(plan.cost),'total')}
+    ${changes?'<p>So với giỏ gốc · '+safe(changes)+'</p>':''}
+    ${planSaving()>0?pair(plan.dropped?'Tiết kiệm từ combo':'Tiết kiệm',money(planSaving()),'saved'):''}
+    ${state.preview?'<p>Đang dùng giá cũ.</p>':''}
+    <button class="primary" data-do="copy">${icon('copy')}Sao chép phiếu</button></div>
+    <div class="slipEdit"><h3>Chỉnh số lượng mong muốn</h3>${quantityRows(false)}</div>
+    ${alternatives()}<p class="source">${source()}</p>`);
+}
+function choicesBetween(min,max,value){
+  return Array.from({length:max-min+1},(_,i)=>'<option'+(i+min===value?' selected':'')+'>'+(i+min)+'</option>').join('');
+}
+// Only the active receipt owns an editor. Keep the other two plans in view.
+function editLimits(k,blocked=false){
+  if(!sheet.open&&mobile.matches)basketView();
+  const root=sheet.open?sheet:el('receipt');
+  const toggle=root.querySelector('[data-do="limits"]');
+  if(!toggle)return;
+  const current=el('limitEditor');
+  if(current&&toggle.getAttribute('aria-expanded')==='true'&&!k){
+    leaveLimits();
+    return;
+  }
+  if(!current){
+    toggle.setAttribute('aria-expanded','true');
+    toggle.setAttribute('aria-controls','limitEditor');
+    toggle.insertAdjacentHTML('afterend',`<section id="limitEditor" aria-label="Giới hạn số lượng">
+      <p class="boundary" hidden></p>
+      <p>Chỉ đặt giới hạn cho món cần chỉnh. Đặt 0 để xem giá khi bỏ món trong “So sánh số lượng”. Gợi ý luôn giữ ít nhất 1 phần mỗi món. Chọn — để bỏ giới hạn.</p>
+      <div class="limitGrid"><b>Món đã chọn</b><b>Tối thiểu</b><b>Tối đa</b>
+      ${cartKeys().map(id=>{
+        const q=state.cart[id],limits=state.ranges?.[id];
+        const blank='<option value="">—</option>';
+        return `<span>${name(id)}<small>Muốn ${q} phần</small></span>
+          <select data-bound="${id}" aria-label="Tối thiểu ${name(id)}" id="low-${id}">${blank}${choicesBetween(0,q,limits?.min)}</select>
+          <select data-bound="${id}" aria-label="Tối đa ${name(id)}" id="high-${id}">${blank}${choicesBetween(q,100,limits?.max)}</select>`;
+      }).join('')}</div>
+      <label class="promo"><input type="checkbox" id="outside" ${state.allowOther?'checked':''}>Cho phép combo có thêm món ngoài giỏ</label>
+      <div class="limitActions">
+        <button data-do="cancelLimits">Hủy</button>
+        ${state.ranges?'<button data-do="auto">Xóa giới hạn</button>':''}
+        <button class="primary" data-do="apply">Áp dụng</button>
+      </div></section>`);
+    updateOutside();
+  }
+  const editor=el('limitEditor');
+  if(blocked){
+    const notice=editor.querySelector('.boundary');
+    notice.hidden=false;
+    notice.textContent=shop.items[k]+' đang giới hạn ở '+limitsLabel(allowed(k))+' phần. Hãy đổi giới hạn trước khi chỉnh số lượng.';
+  }
+  if(k)Pickers.field(el('low-'+k)).focus({preventScroll:true});
+  const scroller=sheet.open?sheet:el('receipt');
+  const anchor=k&&editor.offsetHeight>scroller.clientHeight-170?Pickers.field(el('low-'+k)):toggle;
+  const top=sheet.open?sheet.querySelector('.sheetTop').offsetHeight+8:10;
+  scroller.scrollTop+=anchor.getBoundingClientRect().top-scroller.getBoundingClientRect().top-top;
+}
+function updateOutside(){
+  Pickers.sync();
+  el('outside').parentElement.hidden=!cartKeys().some(k=>el('low-'+k).value!=='');
+}
+function leaveLimits(restoreFocus=true){
+  const editor=el('limitEditor');
+  if(!editor)return;
+  const toggle=editor.previousElementSibling;
+  toggle.setAttribute('aria-expanded','false');
+  toggle.removeAttribute('aria-controls');
+  editor.remove();
+  if(!restoreFocus)return;
+  toggle.focus({preventScroll:true});
+  toggle.scrollIntoView({block:'nearest'});
+}
+function saveLimits(auto){
+  const marked=auto?[]:cartKeys().filter(k=>el('low-'+k).value!=='');
+  state.ranges=marked.length?Object.fromEntries(marked.map(k=>[k,{min:+el('low-'+k).value,max:+el('high-'+k).value}])):null;
+  state.allowOther=!state.ranges||el('outside').checked;
+  state.choice=null;
+  refresh();
+  if(view==='show'){
+    if(plan)showOrder();
+    else if(mobile.matches)basketView();
+    else sheet.close();
+  }
+  const root=sheet.open?sheet:el('receipt');
+  const control=root.querySelector('[data-do="limits"]');
+  control?.focus({preventScroll:true});
+  const group=root.querySelector('.alternatives');
+  if(group)root.scrollTop+=group.getBoundingClientRect().top-root.getBoundingClientRect().top-
+    (sheet.open?sheet.querySelector('.sheetTop').offsetHeight+12:16);
+}
+function changeQuantity(k,step,inline){
+  const next=(state.cart[k]||0)+step;
+  if(step>0&&count()>=100)return;
+  if(state.ranges?.[k]&&state.cart[k]&&(next<allowed(k).min||next>allowed(k).max)){
+    editLimits(k,true);
+    return;
+  }
+  delete state.undo;
+  if(next===0){
+    delete state.cart[k];
+    if(state.ranges)delete state.ranges[k];
+    if(!Object.keys(state.ranges||{}).length){state.ranges=null;state.allowOther=true}
+  }else state.cart[k]=next;
+  state.sample=false;
+  state.choice=null;
+  refresh(inline?null:k,step);
+  if(inline){
+    if(view==='show'){
+      if(plan)showOrder();
+      else if(mobile.matches)basketView();
+      else sheet.close();
+    }
+    const root=sheet.open?sheet:el('receipt');
+    const first=root.querySelector('[data-edit]:enabled, [data-do="sample"]');
+    (root.querySelector('[data-edit="'+k+'"][data-step="'+step+'"]:enabled')||first)?.focus({preventScroll:true});
+  }
+}
+function compare(){
+  openView('compare','So sánh số lượng',`<p>Chỉ thay đổi món đã chọn. Các món khác giữ nguyên. Giá bên dưới tính đúng số lượng từng dòng.</p>
+  <label>Món cần thử<select id="flex">${cartKeys().map(k=>option(k,shop.items[k])).join('')}</select></label>
+  <div class="range"><label>Từ<select id="min"></select></label><label>Đến<select id="max"></select></label></div>
+  <button data-do="lower">Xem cả từ 1 phần</button><div id="comparison"></div>`);
+  el('flex').value=state.cart.pepsi?'pepsi':cartKeys()[0];
+  range();
+}
+function range(){
+  flex=el('flex').value;
+  const q=state.cart[flex], max=100-count()+q;
+  const r=state.ranges?.[flex]||{min:1,max};
+  el('min').innerHTML=choicesBetween(r.min,q,state.ranges?.[flex]?r.min:q);
+  el('max').innerHTML=choicesBetween(q,r.max,state.ranges?.[flex]?r.max:Math.min(max,Math.max(8,q+3)));
+  comparison();
+}
+function comparison(){
+  Pickers.sync();
+  const min=+el('min').value,max=+el('max').value;
+  sheet.querySelector('[data-do="lower"]').hidden=!!state.ranges?.[flex]||min===1;
+  try{
+    const {rows,exact}=ComboMath.priceBasket(shop,state.cart,dateUsed(),{...pricing(),flex:{key:flex,min,max}});
+    const lowest=Math.min(...rows.filter(r=>r.delta>=0&&r.plan).map(r=>r.plan.cost));
+    el('comparison').innerHTML=`<table><thead><tr><th>Số phần</th><th>Tổng tiền</th><th>So với ${state.cart[flex]}</th></tr></thead>
+      <tbody>${rows.map(({n,plan:p,delta})=>{
+        const diff=p&&exact?p.cost-exact.cost:null;
+        const change=diff===null?'—':diff===0?'0 ₫':(diff>0?'+':'−')+money(Math.abs(diff));
+        return `<tr class="${delta>=0&&p?.cost===lowest?'low':''}"><td>${n}${delta<0?' · Bớt':delta===0?' · Đã chọn':''}</td><td>${p?money(p.cost):'—'}</td><td>${change}</td></tr>`;
+      }).join('')}</tbody></table><p>Giỏ vẫn giữ nguyên. Màu xanh đánh dấu giá thấp nhất khi lấy đủ hoặc nhiều hơn.</p>`;
+  }catch(err){el('comparison').textContent=err.message}
+}
+function resetFilter(){
+  el('search').value='';
+  filter='all';
+  el('filters').scrollLeft=0;
+  list();
+}
+el('search').oninput=list;
+el('tier').onchange=el('period').onchange=()=>choose(true);
+el('shop').onchange=()=>{choose();window.scrollTo(0,0)};
+document.addEventListener('change',e=>{
+  const input=e.target;
+  if(input.dataset.bound){
+    const k=input.dataset.bound;
+    const other=el((input.id.startsWith('low-')?'high-':'low-')+k);
+    if(!input.value)other.value='';
+    else if(!other.value)other.value=state.cart[k];
+    updateOutside();
+  }else if(input.matches('[data-promo]')){
+    state.promo=input.checked;
+    state.choice=null;
+    refresh();
+    (sheet.open?sheet:el('side')).querySelector('[data-promo]')?.focus({preventScroll:true});
+  }else if(input.id==='flex')range();
+  else if(['min','max'].includes(input.id))comparison();
+});
+document.addEventListener('click',async e=>{
+  const btn=e.target.closest('button');
+  if(!btn)return;
+  const {key,step,filter:f,do:action,plan:mode,edit,limit}=btn.dataset;
+  if(f){
+    filter=f;
+    list();
+    btn.scrollIntoView({inline:'nearest',block:'nearest'});
+  }else if(key||edit){
+    const keepPosition=edit&&view==='show';
+    const top=btn.getBoundingClientRect().top;
+    changeQuantity(key||edit,Number(step),!!edit);
+    if(keepPosition&&view==='show'&&document.activeElement?.dataset.edit===edit&&!el('limitEditor'))
+      sheet.scrollTop+=document.activeElement.getBoundingClientRect().top-top;
+  }else if(mode){
+    state.choice=mode;
+    refresh();
+    if(view==='show')showOrder();
+    (sheet.open?sheet:el('side')).querySelector('[data-plan="'+mode+'"]')?.focus({preventScroll:true});
+  }else if(limit)editLimits(limit);
+  else switch(action){
+    case 'expand':drawer.toggle();break;
+    case 'back':basketView();break;
+    case 'limits':editLimits();break;
+    case 'cancelLimits':leaveLimits();break;
+    case 'apply':saveLimits(false);break;
+    case 'auto':saveLimits(true);break;
+    case 'reset':resetCart();break;
+    case 'sample':
+      delete state.undo;
+      state.sample=true;
+      state.cart={...shop.example};
+      state.choice=state.ranges=null;
+      state.promo=false;
+      state.allowOther=true;
+      resetFilter();
+      refresh();
+      if(!sheet.open)el('receipt').querySelector('button')?.focus({preventScroll:true});
+      break;
+    case 'basket':basketView();break;
+    case 'compare':compare();break;
+    case 'show':showOrder();break;
+    case 'copy':
+      try{
+        await navigator.clipboard.writeText(orderText);
+        btn.innerHTML=icon('check')+'Đã sao chép';
+      }catch{
+        const area=document.createElement('textarea');
+        area.value=orderText;
+        area.setAttribute('aria-label','Sao chép thủ công');
+        btn.replaceWith(area);
+        area.select();
+      }
+      break;
+    case 'preview':state.preview=true;choose();break;
+    case 'catalog':openView('catalog','Bảng giá · '+shop.brand,catalog());break;
+    case 'all':resetFilter();el('search').focus();break;
+    case 'lower':el('min').value=1;comparison();Pickers.field(el('min')).focus();break;
+    case 'install':
+      if(!await GoigonInstall.request())openView('install','Cài ComboPick',GoigonInstall.instructions());
+      break;
+    case 'applyMenus':applyMenus();break;
+    case 'syncMenus':syncMenus(true);break;
+    case 'close':sheet.close();break;
+    case 'help':openView('help','Cách dùng',`<h3>1. Chọn quán và món</h3>
+      <p>Chọn món để bắt đầu. Để thử nhanh, mở giỏ trống và nhấn “Dùng giỏ mẫu”. Nhấn biểu tượng thùng rác để xóa giỏ. Chọn “Hoàn tác” để lấy lại giỏ trước khi thêm món mới. Dùng + và − để chọn tối đa 100 phần. Bạn cũng có thể chỉnh số lượng trong giỏ và trên phiếu gọi món. Trên điện thoại, kéo thanh đầu giỏ lên để mở rộng hoặc kéo xuống để đóng.</p>
+      <h3>2. Xem số tiền tiết kiệm</h3><p>Giá mua riêng đã tính gói cùng món rẻ nhất. Ví dụ, 3 miếng gà KFC có giá 105.000 ₫ theo gói thay vì 111.000 ₫ khi mua từng miếng.</p>
+      <p>Mặc định, ComboPick tìm cách gọi đủ món với giá thấp nhất, kể cả combo có thêm món. Chọn “Linh hoạt” rồi đặt mức tối thiểu và tối đa cho từng món. Ví dụ, chọn 2 đến 3 miếng gà để loại các phương án có 1 hoặc 4 miếng. “Linh hoạt” ưu tiên bớt ít nhất và giữ lại mỗi loại ít nhất một phần. Chỉ gợi ý khi có combo hoặc ưu đãi mới giúp giảm giá. Muốn thử bỏ hẳn một món, hãy chọn mức 0 trong bảng so sánh. Mở “So sánh số lượng” để xem từng mức giá.</p>
+      <h3>3. Mở phiếu gọi món</h3><p>Đưa phiếu cho nhân viên và hỏi lại giá tại chi nhánh. Giá chỉ tính các món trong bảng giá đã lưu. Ứng dụng không đặt hàng hay thu tiền.</p>`);break;
+  }
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&el('limitEditor')?.contains(document.activeElement)){
+    event.preventDefault();
+    leaveLimits();
+  }
+});
+sheet.addEventListener('click',event=>{
+  if(event.target!==sheet)return;
+  const rect=sheet.getBoundingClientRect();
+  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)sheet.close();
+});
+sheet.onclose=()=>{
+  if(sheet.open)return;
+  drawer.reset();
+  el('body').replaceChildren();
+  view=null;
+};
+mobile.onchange=()=>{
+  if(!sheet.open){leaveLimits(false);return}
+  if(view==='basket'&&!mobile.matches)sheet.close();
+  else drawer.setView(view,mobile.matches);
+};
+function applyMenus(){
+  if(!pendingMenus)return;
+  if(sheet.open)sheet.close();
+  const previous=new Map(menus.map(menu=>[menu.id,menu.version]));
+  menus=pendingMenus;
+  pendingMenus=null;
+  let removed=0;
+  for(const menu of menus){
+    if(previous.get(menu.id)===menu.version)continue;
+    const cartState=saved.get(menu.id);
+    if(!cartState)continue;
+    for(const id of Object.keys(cartState.cart)){
+      if(Object.hasOwn(menu.items,id))continue;
+      removed+=cartState.cart[id];
+      delete cartState.cart[id];
+      cartState.sample=false;
+      if(cartState.ranges)delete cartState.ranges[id];
+    }
+    if(cartState.ranges&&!Object.keys(cartState.ranges).length){
+      cartState.ranges=null;
+      cartState.allowOther=true;
+    }
+    delete cartState.undo;
+    cartState.choice=null;
+    cartState.preview=false;
+  }
+  renderShopOptions();
+  choose();
+  const message=el('syncMessage');
+  if(message)message.textContent=removed?'Đã bỏ '+removed+' phần không còn trong thực đơn.':'Đã cập nhật thực đơn.';
+  el('menuUpdate').hidden=true;
+  el('status').textContent=removed?'Đã cập nhật thực đơn. '+removed+' phần không còn trong thực đơn.':'Đã cập nhật thực đơn.';
+}
+async function syncMenus(force=false){
+  if(!menuSync.enabled)return;
+  if(force&&el('syncMessage'))el('syncMessage').textContent='Đang kiểm tra…';
+  try{
+    const result=await menuSync.refresh(force);
+    if(result.updated&&result.menus!==menus&&result.menus!==pendingMenus){
+      pendingMenus=result.menus;
+      const hasCart=[...saved.values()].some(s=>Object.keys(s.cart).length||s.undo||s.preview);
+      if(!hasCart&&!sheet.open&&!el('search').value)applyMenus();
+      else{
+        el('menuUpdateText').textContent='Có thực đơn mới.';
+        el('menuUpdate').hidden=false;
+        if(el('syncMessage'))el('syncMessage').textContent='';
+      }
+    }else if(force&&el('syncMessage')){
+      el('syncMessage').textContent=pendingMenus?'Có thực đơn mới.':'Bạn đang dùng bản mới nhất.';
+    }
+  }catch{
+    if(force&&el('syncMessage'))el('syncMessage').textContent='Chưa kiểm tra được. Đang dùng giá đã lưu.';
+  }
+}
+choose();
+syncMenus();
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')syncMenus();
+});
+window.addEventListener('online',()=>syncMenus());
