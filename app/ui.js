@@ -665,6 +665,8 @@ function setupAmountFocus(input){
     const initialHeight=viewport?.height;
     let shrunk=false;
     sheet.classList.add('editingAmount');
+    const extra=input.id==='extraInput';
+    sheet.classList.toggle('editingExtra',extra);
     sheet.scrollTop=0;
     function fit(){
       if(!viewport)return;
@@ -681,7 +683,7 @@ function setupAmountFocus(input){
       viewport?.removeEventListener('resize',fit);
       viewport?.removeEventListener('scroll',fit);
       sheet.removeEventListener('click',dismiss);
-      sheet.classList.remove('editingAmount');
+      sheet.classList.remove('editingAmount','editingExtra');
       sheet.style.removeProperty('--visibleHeight');
       sheet.style.removeProperty('--visibleTop');
       sheet.scrollTop=previous;
@@ -694,6 +696,7 @@ function setupAmountFocus(input){
     }
     stopBudgetEditing=finish;
     fit();
+    if(extra)el('extraPanel').scrollIntoView({block:'start'});
     viewport?.addEventListener('resize',fit);
     viewport?.addEventListener('scroll',fit);
     sheet.addEventListener('click',dismiss);
@@ -703,26 +706,36 @@ function setupAmountFocus(input){
     });
   };
 }
+function readMoney(input){
+  const digits=input.value.replace(/[.,\s]/g,'');
+  const valid=/^[0-9]{1,9}$/.test(digits)&&Number(digits)>0;
+  input.setCustomValidity(valid?'':'Nhập số tiền từ 1 đến 999.999.999 ₫.');
+  if(!valid)return 0;
+  const formatted=Number(digits).toLocaleString('vi-VN');
+  if(input.value!==formatted){
+    let remaining=input.value.slice(input.selectionStart).replace(/\D/g,'').length;
+    input.value=formatted;
+    let pos=formatted.length;
+    while(remaining&&pos)if(formatted[--pos]!=='.')remaining--;
+    input.setSelectionRange(pos,pos);
+  }
+  return Number(digits);
+}
 function budgetView(){
   let people=state.budget?.people??1;
   const perPerson=total=>(total%people?'≈ ':'')+money(Math.round(total/people))+'/người';
-  let budgetAmount=state.budget?.amount?.toLocaleString('vi-VN')??'';
-  let budgetPercent=state.budget?.percent??0;
+  let budgetAmount=state.budget?.amount??0;
+  let extra=state.budget?.extra??Math.floor(budgetAmount*(state.budget?.percent??0)/100);
+  const quick=BudgetSearch.quickExtras(budgetAmount);
+  const mode=extra===0?'none':extra===quick[0]?'low':extra===quick[1]?'high':'custom';
   const context=[contextName(),state.preview?'Giá đã lưu':''].filter(Boolean).map(safe).join(' · ');
   openView('budget','Gợi ý theo ngân sách',`
     <form id="budgetForm">
-      <div class="budgetScope">
-        <fieldset id="budgetScope" aria-label="Nhà hàng theo ngân sách">
-          <label><input type="radio" name="restaurant" value="current" checked><span>${safe(shop.brand)}</span></label>
-          <label><input type="radio" name="restaurant" value="all"><span>Tất cả nhà hàng</span></label>
-        </fieldset>
-        <small id="budgetContext">${context}</small>
-      </div>
       <div class="amountPanel">
-        <label for="budgetInput">Tổng ngân sách</label>
+        <label for="budgetInput">Tổng ngân sách<small id="budgetBrand"> · ${safe(shop.brand)}</small></label>
         <button id="doneAmount" type="button">Xong</button>
         <div class="budgetAmount"><input id="budgetInput" inputmode="numeric" enterkeyhint="done" autocomplete="off"
-          placeholder="100.000" required value="${budgetAmount}" aria-label="Ngân sách (đồng)"><b>₫</b></div>
+          placeholder="100.000" required value="${budgetAmount?budgetAmount.toLocaleString('vi-VN'):''}" aria-label="Ngân sách (đồng)"><b>₫</b></div>
         <div class="budgetPresets">${[50000,100000,200000].map(n=>
           '<button type="button" data-amount="'+n+'">'+money(n)+'</button>').join('')}</div>
       </div>
@@ -736,10 +749,23 @@ function budgetView(){
       </div>
       <label class="budgetCart">Mỗi người ít nhất 1 đồ uống
         <input type="checkbox" id="groupDrinks" role="switch" ${state.budget?.drinks?'checked':''}></label>
-      <fieldset><legend>Có thể chi thêm</legend>
-        ${[0,5,10].map(n=>`<label><input type="radio" name="over" value="${n}" ${budgetPercent===n?'checked':''}>
-          <span>${n?'+'+n+'%':'Không'}</span></label>`).join('')}
-      </fieldset>
+      <div id="extraPanel">
+        <fieldset><legend>Có thể chi thêm <output id="budgetCap" aria-live="polite"></output></legend>
+          ${['none','low','high','custom'].map((key,i)=>`<label><input type="radio" name="over" value="${key}" ${mode===key?'checked':''}>
+            <span>${['Không','','','Khác'][i]}</span></label>`).join('')}
+        </fieldset>
+        <div id="customExtra" class="budgetAmount" hidden>
+          <input type="text" id="extraInput" inputmode="numeric" autocomplete="off" enterkeyhint="done"
+            aria-label="Số tiền chi thêm (đồng)" placeholder="Nhập số tiền chi thêm" required disabled
+            value="${mode==='custom'?extra.toLocaleString('vi-VN'):''}"><b>₫</b>
+          <button type="button" id="doneExtra">Xong</button>
+        </div>
+      </div>
+      <label class="budgetScope">
+        <input id="budgetScope" type="checkbox" autocomplete="off">
+        Tìm ở tất cả nhà hàng
+      </label>
+      <small id="budgetContext">${context}</small>
       ${count()?`<label class="budgetCart">Giữ các món trong giỏ (${count()} phần)
         <input type="checkbox" id="keepBudgetCart" role="switch" autocomplete="off"></label>`:''}
       <details id="budgetFavorites">
@@ -759,9 +785,13 @@ function budgetView(){
     <div id="budgetResults" aria-live="polite"></div>`);
   const form=el('budgetForm'), input=el('budgetInput'), output=el('budgetResults');
   const scope=el('budgetScope');
-  const allBrands=()=>form.elements.restaurant.value==='all';
+  const allBrands=()=>scope.checked;
   let revision=0;
+  const extraInput=el('extraInput');
+  const over=form.elements.over;
   setupAmountFocus(input);
+  setupAmountFocus(extraInput);
+  el('doneExtra').onclick=()=>extraInput.blur();
   const keepCart=el('keepBudgetCart');
   const drinksInput=el('groupDrinks');
   const hasDrinks=ComboMath.available(shop,dateUsed()).some(o=>
@@ -775,34 +805,34 @@ function budgetView(){
     revision++;
     budgetIdeas=[];
     output.replaceChildren();
-    budgetPercent=Number(form.elements.over.value);
-    const digits=input.value.replace(/[.,\s]/g,'');
-    const valid=/^[0-9]{1,9}$/.test(digits)&&Number(digits)>0;
-    input.setCustomValidity(valid?'':'Nhập số tiền từ 1 đến 999.999.999 ₫.');
-    budgetAmount=valid?Number(digits).toLocaleString('vi-VN'):'';
-    if(valid&&input.value!==budgetAmount){
-      const remaining=input.value.slice(input.selectionStart).replace(/\D/g,'').length;
-      input.value=budgetAmount;
-      let pos=input.value.length;
-      for(let n=remaining;n&&pos;){
-        if(input.value[--pos]!=='.')n--;
-      }
-      input.setSelectionRange(pos,pos);
+    budgetAmount=readMoney(input);
+    const [low,high]=BudgetSearch.quickExtras(budgetAmount||100000);
+    for(const [i,amount] of [[1,low],[2,high]]){
+      over[i].nextElementSibling.textContent='+'+(amount>=1000000?(amount/1000000).toLocaleString('vi-VN')+' tr':amount/1000+'k');
     }
+    const custom=over.value==='custom';
+    el('customExtra').hidden=extraInput.disabled=!custom;
+    extra=custom?readMoney(extraInput):over.value==='low'?low:over.value==='high'?high:0;
+    el('budgetCap').textContent=budgetAmount?'Tối đa '+money(budgetAmount+extra):'';
     el('personCount').textContent=people;
-    el('personShare').textContent=valid&&people>1?perPerson(Number(digits)):'';
+    el('personShare').textContent=budgetAmount&&people>1?perPerson(budgetAmount):'';
     form.querySelector('[data-people="-1"]').disabled=people===1;
     form.querySelector('[data-people="1"]').disabled=people===12;
-    const cap=valid?'Tối đa '+money(Math.floor(Number(digits)*(100+budgetPercent)/100))+'. ':'';
-    const hint=allBrands()?'Mỗi gợi ý từ một quán. Không áp dụng món đã chọn.':keepCart?.checked
+    const hint=allBrands()
+      ?(keepCart?.checked||el('chosenFavorites').childElementCount
+        ?'Không áp dụng món đã chọn hoặc loại trừ tại '+shop.brand+'.'
+        :'Mỗi gợi ý từ một quán.')
+      :keepCart?.checked
       ?'Giữ '+cartKeys().map(k=>state.cart[k]+' × '+shop.items[k]).join(', ')+'.'
       :count()?'Chọn gợi ý sẽ thay giỏ hiện tại.':'Tìm tối đa 5 cách gọi gần ngân sách.';
-    el('budgetHint').textContent=cap+hint;
+    el('budgetHint').textContent=hint;
   }
   async function search(scroll=true){
+    if(!scroll&&!form.checkValidity())return;
     if(!form.reportValidity())return;
     if(scroll)el('budgetFavorites').open=false;
     input.blur();
+    extraInput.blur();
     stopBudgetEditing();
     const request=++revision;
     const all=allBrands();
@@ -810,10 +840,10 @@ function budgetView(){
     const base=keep?{...state.cart}:{};
     const cart={...base};
     if(!all)for(const k of favorites)cart[k]??=1;
-    const target=Number(budgetAmount.replaceAll('.',''));
+    const target=budgetAmount;
     try{
       const drinks=drinksInput.checked;
-      budgetRequest={base,favorites:all?[]:[...favorites],excluded:all?[]:[...excluded],amount:target,percent:budgetPercent,people,drinks};
+      budgetRequest={base,favorites:all?[]:[...favorites],excluded:all?[]:[...excluded],amount:target,extra,people,drinks};
       if(keep&&!state.allowOther&&[...favorites].some(k=>!base[k])){
         output.textContent='Giới hạn giỏ không cho thêm món mới. Bỏ chọn món yêu thích ngoài giỏ hoặc tắt giữ món.';
         return;
@@ -828,18 +858,18 @@ function budgetView(){
         output.textContent='Đang so sánh các nhà hàng…';
         const active=()=>request===revision&&form.isConnected&&sheet.open;
         const candidates=Array.from(el('shop').options,o=>preferredMenu(o.value));
-        const rows=await BudgetSearch.across(candidates,today(),target,budgetPercent,options,active);
+        const rows=await BudgetSearch.across(candidates,today(),target,{extra},options,active);
         if(!active())return;
         budgetIdeas=rows;
         output.replaceChildren();
-      }else budgetIdeas=BudgetSearch.suggest(shop,dateUsed(),target,budgetPercent,options);
+      }else budgetIdeas=BudgetSearch.suggest(shop,dateUsed(),target,{extra},options);
       if(!budgetIdeas.length&&(all||people>1||drinks||excluded.size)){
         output.textContent='Chưa tìm được cách gọi cho '+people+' người'+(drinks?' với đủ '+people+' đồ uống':'')+'. Thử tăng ngân sách hoặc đổi lựa chọn.';
         return;
       }
       if(!budgetIdeas.length&&Object.keys(cart).length){
         const minimum=ComboMath.priceBasket(shop,cart,dateUsed(),options).best;
-        output.textContent=minimum&&minimum.cost>Math.floor(target*(100+budgetPercent)/100)
+        output.textContent=minimum&&minimum.cost>target+extra
           ?'Cần ít nhất '+money(minimum.cost)+' để gọi đủ món. Thử tăng ngân sách hoặc bớt món.'
           :'Chưa tìm được cách gọi đủ món. Thử đổi món hoặc chỉnh giới hạn.';
         return;
@@ -857,7 +887,7 @@ function budgetView(){
     }
     output.innerHTML=`<div class="ideaHeading"><h3>${budgetIdeas.length} gợi ý · ${people} người</h3>
       <button type="button" id="editBudget">Chỉnh sửa</button></div>
-      <small>Ngân sách ${money(target)}${people>1?' · Khẩu phần ước tính':''}</small>`+budgetIdeas.map((idea,i)=>{
+      <small>Ngân sách ${money(target)}${extra?' · Tối đa '+money(target+extra):''}${people>1?' · Khẩu phần ước tính':''}</small>`+budgetIdeas.map((idea,i)=>{
       const menu=idea.menu||shop;
       const existing=saved.get(menu.id)?.cart||{};
       const selected=Object.keys(existing).length===Object.keys(idea.qty).length&&Object.keys(existing).every(k=>existing[k]===idea.qty[k]);
@@ -888,6 +918,7 @@ function budgetView(){
     const all=allBrands();
     form.querySelector('.primary').textContent=all?'So sánh nhà hàng':'Tìm gợi ý';
     el('budgetContext').hidden=all;
+    el('budgetBrand').hidden=all;
     el('budgetFavorites').hidden=all;
     el('chosenFavorites').hidden=all;
     if(keepCart)keepCart.closest('label').hidden=all;
@@ -896,10 +927,14 @@ function budgetView(){
     update();
     if(budgetAmount)search(false);
   };
-  input.oninput=update;
+  input.oninput=extraInput.oninput=update;
   form.onchange=e=>{
     if(e.target.name==='over'||e.target===keepCart||e.target===drinksInput){
       update();
+      if(e.target.name==='over'&&over.value==='custom'){
+        extraInput.focus({preventScroll:true});
+        return;
+      }
       if(budgetAmount)search(false);
     }
   };

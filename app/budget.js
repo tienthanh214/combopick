@@ -89,26 +89,41 @@ const BudgetSearch=(()=>{
     const variety=(a,b)=>b.types-a.types||balanced(a,b);
     const cheapest=(a,b)=>a.cost-b.cost||balanced(a,b);
     const filling=(a,b)=>food(b)-food(a)||balanced(a,b);
+    const within=priced.filter(r=>r.cost<=target);
+    if(within.length){
+      const best=within.slice().sort(people===1?proximity:balanced)[0];
+      priced=priced.filter(r=>r.cost<=target||food(r)>food(best)||r.types>best.types||
+        Math.min(r.drinks,people)>best.drinks||(r.savings||0)>(best.savings||0));
+    }
     if(people===1){
       for(const sign of [0,-1,1]){
         const pool=priced.filter(row=>Math.sign(row.cost-target)===sign);
         pick(sign===0?'Vừa ngân sách':sign<0?'Dưới ngân sách':'Trên ngân sách',proximity,pool);
       }
     }else{
-      pick('Cân bằng',balanced);
+      pick('Cân bằng',balanced,within.length?within:priced);
       pick('Sát ngân sách',proximity);
     }
     pick('Tiết kiệm',cheapest);
     pick('Nhiều phần ăn',filling);
     pick('Đa dạng',variety);
     while(choices.length<Math.min(5,priced.length))pick('Gợi ý khác',proximity);
-    return choices;
+    return choices.sort((a,b)=>Number(a.cost>target)-Number(b.cost>target));
   }
 
   // Generate manageable meal ideas, then price their exact contents with the
   // same pack, variant and shared purchase limits as the cart.
-  function suggest(shop,date,target,overPercent=0,options={}){
-    if(!Number.isSafeInteger(target)||target<1||target>999999999||![0,5,10].includes(overPercent)){
+  function quickExtras(target){
+    const step=target>=10000000?100000:target>=1000000?10000:1000;
+    const first=Math.max(step,Math.round(target/(20*step))*step);
+    return [first,first*2];
+  }
+
+  function suggest(shop,date,target,allowance=0,options={}){
+    // Numeric percentages remain supported for older callers.
+    const extra=[0,5,10].includes(allowance)?Math.floor(target*allowance/100):allowance?.extra;
+    if(!Number.isSafeInteger(extra)||extra<0||extra>999999999)throw new RangeError('Số tiền chi thêm không hợp lệ.');
+    if(!Number.isSafeInteger(target)||target<1||target>999999999){
       throw new RangeError('Nhập ngân sách từ 1 đến 999.999.999 ₫.');
     }
     const {cart={},ranges,allowOther=true,promos=false,category=()=>''}=options;
@@ -116,7 +131,7 @@ const BudgetSearch=(()=>{
     if(!Number.isInteger(people)||people<1||people>12)throw new RangeError('Chọn từ 1 đến 12 người.');
     const blocked=new Set(excluded);
     if(Object.keys(cart).some(k=>blocked.has(k)))throw new RangeError('Có món vừa được yêu cầu vừa bị loại. Hãy kiểm tra lại lựa chọn.');
-    const ceiling=Math.floor(target*(100+overPercent)/100);
+    const ceiling=target+extra;
     const available=math.available(shop,date,promos);
     const lines=available.filter(o=>Object.keys(o.qty).every(k=>
       !blocked.has(k)&&(allowOther||cart[k])&&o.qty[k]<=(ranges?.[k]?.max??100)));
@@ -282,7 +297,7 @@ const BudgetSearch=(()=>{
   }
   // Each result belongs to a single price list. Yield between restaurants so
   // a new search or closing the sheet can cancel the remaining work.
-  async function across(menus,date,target,percent,options,active=()=>true){
+  async function across(menus,date,target,allowance,options,active=()=>true){
     const ideas=[];
     const seen=new Set();
     for(const menu of menus){
@@ -291,13 +306,13 @@ const BudgetSearch=(()=>{
       seen.add(family);
       await new Promise(resolve=>setTimeout(resolve,0));
       if(!active())return [];
-      const [idea]=suggest(menu,date,target,percent,options);
+      const [idea]=suggest(menu,date,target,allowance,options);
       if(idea)ideas.push({...idea,menu});
     }
     const score=r=>Math.abs(r.cost-target);
-    return ideas.sort((a,b)=>Number(b.mains>=options.people)-Number(a.mains>=options.people)||
+    return ideas.sort((a,b)=>Number(a.cost>target)-Number(b.cost>target)||Number(b.mains>=options.people)-Number(a.mains>=options.people)||
       score(a)-score(b)||a.cost-b.cost||(b.savings||0)-(a.savings||0)).slice(0,5);
   }
-  return {suggest,profile,across};
+  return {suggest,profile,across,quickExtras};
 })();
 if(typeof module!=='undefined')module.exports=BudgetSearch;

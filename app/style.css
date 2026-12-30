@@ -550,7 +550,7 @@ textarea{min-height:150px}
 .budgetIdea small{margin:0;font-weight:500}
 .budgetChoose{color:#b2331d;font-size:13px;margin-top:4px}
 .budgetIdea:hover,.budgetPresets button:hover{background:var(--bg);border-color:#cbc8bf}
-#budgetFavorites{margin:10px 0;border-block:1px solid var(--rule)}
+#budgetFavorites{margin:0 0 10px;border-block:1px solid var(--rule)}
 #budgetFavorites summary{display:flex;align-items:center;gap:5px;cursor:pointer;min-height:45px;font-size:14px;font-weight:700}
 #budgetFavorites summary::-webkit-details-marker{display:none}
 #budgetFavorites summary span{font-weight:500;color:var(--muted)}
@@ -614,14 +614,11 @@ textarea{min-height:150px}
 .shareOrder [role=status]{position:absolute;top:100%;right:0;z-index:4;background:var(--ink);color:white;border-radius:10px;padding:8px 12px;white-space:nowrap;font-size:13px}
 .head .shareOrder+.clearCart,.sheetTop .shareOrder+#expand{margin-left:0}
 #orderLink{width:100%;padding:10px;border:1px solid var(--rule);border-radius:10px}
-.budgetScope{margin:0 0 8px}
-#budgetForm #budgetScope{margin:0;padding:3px;gap:3px;border-radius:12px;width:min(100%,310px)}
-#budgetScope label{display:flex}
-#budgetForm #budgetScope input{inset:-3px 0;height:calc(100% + 6px)}
-#budgetForm #budgetScope span{display:grid;place-items:center;width:100%;min-height:34px;padding:3px 6px;line-height:1.25;font-size:13px;font-weight:650;border-radius:9px;overflow-wrap:anywhere}
-#budgetContext{margin:6px 0 0}
-#budgetContext:empty{display:none}
-.editingAmount .budgetScope{display:none}
+.budgetScope{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+#budgetScope{margin:0;width:18px;height:18px;accent-color:var(--action);cursor:pointer}
+#budgetBrand{display:inline;margin:0;font-size:inherit;font-weight:600}
+.editingAmount #budgetBrand,#budgetContext:empty{display:none}
+#budgetContext{margin:0 0 6px}
 .ideaBrand{display:flex;gap:8px;align-items:center;font-size:16px;font-weight:750}
 .ideaBrand .monogram{display:grid;height:26px;width:26px;font-size:12px;border-radius:8px}
 @media(max-width:360px){
@@ -631,5 +628,15 @@ textarea{min-height:150px}
 @media(max-width:850px) and (max-height:700px){
   #sheet:has(#budgetForm):not(.editingAmount) .sheetTop{padding-block:10px}
   #body:has(#budgetForm){padding-top:8px}
-  .budgetScope{margin-bottom:4px}
+}
+#extraPanel legend{display:flex;align-items:center;justify-content:space-between;gap:2px 8px;flex-wrap:wrap}
+#budgetCap{font-size:12px;color:var(--green);font-weight:700}
+#budgetForm #extraPanel label span{font-size:13px}
+#customExtra{font-size:17px;padding:7px 12px;gap:8px}
+#customExtra input::placeholder{font-size:15px;font-weight:500}
+#doneExtra{display:none}
+@media(max-width:850px){
+  .editingExtra .amountPanel{position:static}
+  .editingExtra #doneExtra{display:inline-flex;min-height:36px;color:#ad321c;font-size:14px}
+  .editingExtra #extraPanel{scroll-margin-top:0}
 }

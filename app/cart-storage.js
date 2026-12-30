@@ -25,7 +25,8 @@ const CartStorage=(()=>{
       const budget=value.budget;
       const validBudget=object(budget)&&object(budget.base)&&Array.isArray(budget.favorites)&&
         Number.isSafeInteger(budget.amount)&&budget.amount>0&&budget.amount<=999999999&&
-        [0,5,10].includes(budget.percent)&&
+        (budget.extra===undefined?[0,5,10].includes(budget.percent):
+          Number.isSafeInteger(budget.extra)&&budget.extra>=0&&budget.extra<=999999999)&&
         (budget.people===undefined||(Number.isInteger(budget.people)&&budget.people>=1&&budget.people<=12))&&
         (budget.drinks===undefined||typeof budget.drinks==='boolean')&&
         (budget.excluded===undefined||(Array.isArray(budget.excluded)&&budget.excluded.every(k=>
