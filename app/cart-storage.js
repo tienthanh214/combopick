@@ -26,6 +26,10 @@ const CartStorage=(()=>{
       const validBudget=object(budget)&&object(budget.base)&&Array.isArray(budget.favorites)&&
         Number.isSafeInteger(budget.amount)&&budget.amount>0&&budget.amount<=999999999&&
         [0,5,10].includes(budget.percent)&&
+        (budget.people===undefined||(Number.isInteger(budget.people)&&budget.people>=1&&budget.people<=12))&&
+        (budget.drinks===undefined||typeof budget.drinks==='boolean')&&
+        (budget.excluded===undefined||(Array.isArray(budget.excluded)&&budget.excluded.every(k=>
+          typeof k==='string'&&Object.hasOwn(menu.items,k)&&!Object.hasOwn(cart,k))))&&
         Object.entries(budget.base).every(([k,n])=>Object.hasOwn(cart,k)&&Number.isSafeInteger(n)&&n>=1&&n<=cart[k])&&
         Object.keys(ranges).every(k=>budget.base[k]>=ranges[k].min)&&
         budget.favorites.every(k=>typeof k==='string'&&Object.hasOwn(cart,k));
