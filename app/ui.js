@@ -712,9 +712,10 @@ function budgetView(){
   openView('budget','Gợi ý theo ngân sách',`
     <form id="budgetForm">
       <div class="budgetScope">
-        <select id="budgetScope" aria-label="Nhà hàng theo ngân sách">
-          ${option('current',shop.brand)}${option('all','Tất cả nhà hàng')}
-        </select>
+        <fieldset id="budgetScope" aria-label="Nhà hàng theo ngân sách">
+          <label><input type="radio" name="restaurant" value="current" checked><span>${safe(shop.brand)}</span></label>
+          <label><input type="radio" name="restaurant" value="all"><span>Tất cả nhà hàng</span></label>
+        </fieldset>
         <small id="budgetContext">${context}</small>
       </div>
       <div class="amountPanel">
@@ -758,9 +759,8 @@ function budgetView(){
     <div id="budgetResults" aria-live="polite"></div>`);
   const form=el('budgetForm'), input=el('budgetInput'), output=el('budgetResults');
   const scope=el('budgetScope');
-  const allBrands=()=>scope.value==='all';
+  const allBrands=()=>form.elements.restaurant.value==='all';
   let revision=0;
-  Pickers.sync();
   setupAmountFocus(input);
   const keepCart=el('keepBudgetCart');
   const drinksInput=el('groupDrinks');
@@ -886,6 +886,7 @@ function budgetView(){
   }
   scope.onchange=()=>{
     const all=allBrands();
+    form.querySelector('.primary').textContent=all?'So sánh nhà hàng':'Tìm gợi ý';
     el('budgetContext').hidden=all;
     el('budgetFavorites').hidden=all;
     el('chosenFavorites').hidden=all;
