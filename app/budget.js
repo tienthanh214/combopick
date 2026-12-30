@@ -64,14 +64,21 @@ const BudgetSearch=(()=>{
     return stats=>fill(Math.max(0,Math.round((people-stats.mains)*3)),Math.max(0,requiredDrinks-stats.drinks));
   }
 
-  function recommendations(priced,target,people){
+  function recommendations(priced,target,people,profiles){
     const proximity=(a,b)=>Math.abs(a.cost-target)-Math.abs(b.cost-target)||a.cost-b.cost;
     const choices=[];
+    // In a tie, show a different meal before offering a soda swap.
+    const meals=new Set();
+    const mealKey=r=>JSON.stringify(Object.keys(r.qty).sort()
+      .filter(k=>!profiles[k].drink||profiles[k].main).map(k=>[k,r.qty[k]]));
     const seen=new Set();
     function pick(label,compare,pool=priced){
       const sorted=pool.slice().sort(compare);
-      const row=sorted.find(r=>!seen.has(r));
-      if(!row||choices.length>=5)return;
+      const first=sorted.find(r=>!seen.has(r));
+      if(!first)return;
+      const row=sorted.find(r=>!seen.has(r)&&compare(first,r)===0&&!meals.has(mealKey(r)))||first;
+      meals.add(mealKey(row));
+      if(choices.length>=5)return;
       seen.add(row);
       choices.push({...row,label});
     }
@@ -258,7 +265,7 @@ const BudgetSearch=(()=>{
     }
     if(options.people||group){
       const meals=priced.filter(r=>r.mains>=people);
-      return recommendations(meals.length?meals:priced,target,people);
+      return recommendations(meals.length?meals:priced,target,people,profiles);
     }
     priced.sort(rank);
     // Show one of each price comparison before filling the remaining slots.

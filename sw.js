@@ -7,7 +7,7 @@ const files=[
   'app/optimizer.js','app/budget.js','app/icons.js','app/sheet.js','app/pickers.js',
   'app/cart-storage.js','app/install.js','app/ui.js','app/analytics.js'
 ];
-const revision='9bb154cdfff70897';
+const revision='3a8be7e728888397';
 
 if(typeof module!=='undefined'){
   module.exports={files};
