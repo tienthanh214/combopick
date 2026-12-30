@@ -59,6 +59,27 @@ const CartStorage=(()=>{
     catch{}
   }
 
-  return {load,save};
+  // Stable menu and item IDs only. Prices always come from the receiving device.
+  function orderHash(id,cart){
+    return '#order='+[id,...Object.entries(cart).map(([k,n])=>k+'.'+n)].join(',');
+  }
+  function readOrder(hash,menus){
+    if(!hash.startsWith('#order=')||hash.length>16384)return null;
+    const [id,...parts]=hash.slice(7).split(',');
+    const menu=menus.find(m=>m.id===id);
+    if(!menu||!parts.length||parts.length>100)return null;
+    const cart={};
+    let total=0;
+    for(const part of parts){
+      const match=/^([a-z][a-z0-9_-]*)[.]([1-9][0-9]{0,2})$/.exec(part);
+      if(!match||!Object.hasOwn(menu.items,match[1])||Object.hasOwn(cart,match[1]))return null;
+      const n=Number(match[2]);
+      total+=n;
+      if(total>100)return null;
+      cart[match[1]]=n;
+    }
+    return {menu,cart};
+  }
+  return {load,save,orderHash,readOrder};
 })();
 if(typeof module!=='undefined')module.exports=CartStorage;

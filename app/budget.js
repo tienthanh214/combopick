@@ -280,6 +280,24 @@ const BudgetSearch=(()=>{
     }
     return [...picks];
   }
-  return {suggest,profile};
+  // Each result belongs to a single price list. Yield between restaurants so
+  // a new search or closing the sheet can cancel the remaining work.
+  async function across(menus,date,target,percent,options,active=()=>true){
+    const ideas=[];
+    const seen=new Set();
+    for(const menu of menus){
+      const family=menu.context?.family||menu.id;
+      if(seen.has(family)||!math.available(menu,date).length)continue;
+      seen.add(family);
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(!active())return [];
+      const [idea]=suggest(menu,date,target,percent,options);
+      if(idea)ideas.push({...idea,menu});
+    }
+    const score=r=>Math.abs(r.cost-target);
+    return ideas.sort((a,b)=>Number(b.mains>=options.people)-Number(a.mains>=options.people)||
+      score(a)-score(b)||a.cost-b.cost||(b.savings||0)-(a.savings||0)).slice(0,5);
+  }
+  return {suggest,profile,across};
 })();
 if(typeof module!=='undefined')module.exports=BudgetSearch;

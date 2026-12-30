@@ -1,5 +1,6 @@
 // Reusable symbols. A new menu only needs product names and prices.
 const glyphs={
+  share:'M12 15V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2',
   down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',plus:'M5 12h14M12 5v14',minus:'M5 12h14',close:'M6 6l12 12M6 18L18 6',
   book:'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
   help:'M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2.2q-2 1-2 2.8M12 17h.01',
