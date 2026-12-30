@@ -365,7 +365,9 @@ function refresh(focusKey,step){
     (dish?.querySelector('[data-step="'+step+'"]:enabled')||dish?.querySelector('button:enabled'))?.focus({preventScroll:true});
   }
 }
+let stopBudgetEditing=()=>{};
 function openView(key,title,html){
+  stopBudgetEditing();
   if(!sheet.open)leaveLimits(false);
   const oldPosition=sheet.open&&view===key?sheet.scrollTop:0;
   view=key;
@@ -577,6 +579,54 @@ function setupBudgetPreferences(onChange){
   renderChoices();
   return selected;
 }
+// Mobile keyboards can pan the visible area without resizing the layout.
+function setupAmountFocus(input){
+  const viewport=window.visualViewport;
+  input.onfocus=()=>{
+    if(!mobile.matches)return;
+    stopBudgetEditing();
+    const previous=sheet.scrollTop;
+    const initialHeight=viewport?.height;
+    let shrunk=false;
+    sheet.classList.add('editingAmount');
+    sheet.scrollTop=0;
+    function fit(){
+      if(!viewport)return;
+      if(viewport.height<initialHeight-100)shrunk=true;
+      // Android Back can dismiss the keyboard while leaving the field focused.
+      if(shrunk&&viewport.height>=initialHeight-20){
+        input.blur();
+        return;
+      }
+      sheet.style.setProperty('--visibleHeight',viewport.height+'px');
+      sheet.style.setProperty('--visibleTop',viewport.offsetTop+'px');
+    }
+    function finish(){
+      viewport?.removeEventListener('resize',fit);
+      viewport?.removeEventListener('scroll',fit);
+      sheet.removeEventListener('click',dismiss);
+      sheet.classList.remove('editingAmount');
+      sheet.style.removeProperty('--visibleHeight');
+      sheet.style.removeProperty('--visibleTop');
+      sheet.scrollTop=previous;
+      stopBudgetEditing=()=>{};
+    }
+    function dismiss(event){
+      if(event.target.closest('.budgetAmount,label[for="budgetInput"]'))return;
+      input.blur();
+      finish();
+    }
+    stopBudgetEditing=finish;
+    fit();
+    viewport?.addEventListener('resize',fit);
+    viewport?.addEventListener('scroll',fit);
+    sheet.addEventListener('click',dismiss);
+    // Avoid moving the tapped preset between pointer-down and click.
+    input.onblur=()=>requestAnimationFrame(()=>{
+      if(stopBudgetEditing===finish)finish();
+    });
+  };
+}
 function budgetView(){
   let people=state.budget?.people??1;
   const perPerson=total=>(total%people?'≈ ':'')+money(Math.round(total/people))+'/người';
@@ -586,11 +636,14 @@ function budgetView(){
   openView('budget','Gợi ý theo ngân sách',`
     <form id="budgetForm">
       <small>${context}${state.preview?' · Giá đã lưu':''}</small>
-      <label for="budgetInput">Tổng ngân sách</label>
-      <div class="budgetAmount"><input id="budgetInput" inputmode="numeric" autocomplete="off"
-        placeholder="100.000" required value="${budgetAmount}" aria-label="Ngân sách (đồng)"><b>₫</b></div>
-      <div class="budgetPresets">${[50000,100000,200000].map(n=>
-        '<button type="button" data-amount="'+n+'">'+money(n)+'</button>').join('')}</div>
+      <div class="amountPanel">
+        <label for="budgetInput">Tổng ngân sách</label>
+        <button id="doneAmount" type="button">Xong</button>
+        <div class="budgetAmount"><input id="budgetInput" inputmode="numeric" enterkeyhint="done" autocomplete="off"
+          placeholder="100.000" required value="${budgetAmount}" aria-label="Ngân sách (đồng)"><b>₫</b></div>
+        <div class="budgetPresets">${[50000,100000,200000].map(n=>
+          '<button type="button" data-amount="'+n+'">'+money(n)+'</button>').join('')}</div>
+      </div>
       <div class="peopleRow">
         <div><b>Số người</b><small id="personShare" aria-live="polite"></small></div>
         <div class="miniStep">
@@ -623,6 +676,7 @@ function budgetView(){
     </form>
     <div id="budgetResults" aria-live="polite"></div>`);
   const form=el('budgetForm'), input=el('budgetInput'), output=el('budgetResults');
+  setupAmountFocus(input);
   const keepCart=el('keepBudgetCart');
   const drinksInput=el('groupDrinks');
   const hasDrinks=ComboMath.available(shop,dateUsed()).some(o=>
@@ -663,6 +717,7 @@ function budgetView(){
     if(!form.reportValidity())return;
     if(scroll)el('budgetFavorites').open=false;
     input.blur();
+    stopBudgetEditing();
     const base=keepCart?.checked?{...state.cart}:{};
     const cart={...base};
     for(const k of favorites)cart[k]??=1;
@@ -915,11 +970,13 @@ sheet.addEventListener('click',event=>{
 });
 sheet.onclose=()=>{
   if(sheet.open)return;
+  stopBudgetEditing();
   drawer.reset();
   el('body').replaceChildren();
   view=null;
 };
 mobile.onchange=()=>{
+  stopBudgetEditing();
   if(!sheet.open){leaveLimits(false);return}
   if(view==='basket'&&!mobile.matches)sheet.close();
   else drawer.setView(view,mobile.matches);
